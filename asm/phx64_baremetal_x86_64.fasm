@@ -1,24 +1,35 @@
 ; ============================================================================
-; PHX (`PHX64X86`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Capsule
+; PHX (`PHX64X86` v2) — Bare-Metal x86_64 Flat Assembler (`fasm`) Capsule
 ; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero `syscall`/`sysenter`/`int 0x80`
+; No Linker · No Libc · No PLT/GOT · No `.init_array` · <= 4 KiB Total Footprint
 ; Motto: STATE OF THE ART A JEL-IGE <3
 ;
 ; Entrypoints (SysV AMD64 ABI):
-;   1. phx_pack5_base243_x64(rdi = ptr to 5 i8 trits) -> eax (0..242)
-;   2. phx_seal_0x62_x64(rdi = ptr to 56-byte prefix) -> rax (u64 seal, byte7=0x62)
-;   3. phx_trit_dot200_x64(rdi = ptr to 200 i8 trits A, rsi = ptr to 200 i8 trits B)
-;        -> eax (exact zero-multiply i32 inner product in [-200, +200])
+;   1. phx_pack5_base243_x64(rdi = *const i8) -> eax (0..242)
+;   2. phx_seal_0x62_x64(rdi = *const u8 prefix56) -> rax (Gate-0x62 u64 seal)
+;   3. phx_trit_dot200_x64(rdi = *const i8 A, rsi = *const i8 B) -> eax (branchless zero-mul)
+;   4. phx_nand_trit_x64(dil = i8 L, sil = i8 R) -> al = -min(L, R) (branchless)
+;   5. phx_base243_valid64_x64(rdi = *const u8 line64) -> eax (1 if all <= 242, else 0)
+;   6. phx_dot_trit64_x64(rdi = *const u8 lineA64, rsi = *const u8 lineB64) -> eax (320 trits, LUT, zero-mul)
+;   7. phx_frame64_fnv_seal_x64(rdi = *mut u8 frame64) -> eax (FNV-1a into [60..64], byte63=0x62)
+;   8. phx_path_safe_x64(rdi = *const u8 path, rsi = usize len) -> eax (1 safe, 0 unsafe)
 ; ============================================================================
 
 format binary
 use64
 
-; 24-byte deterministic capsule header
+; 44-byte deterministic capsule header (v2: 8 entrypoints + LUT offset)
 db 'P','H','X','6','4','X','8','6'
-dd 1                                      ; version = 1
+dd 2                                      ; version = 2
 dd phx_pack5_base243_x64
 dd phx_seal_0x62_x64
 dd phx_trit_dot200_x64
+dd phx_nand_trit_x64
+dd phx_base243_valid64_x64
+dd phx_dot_trit64_x64
+dd phx_frame64_fnv_seal_x64
+dd phx_path_safe_x64
+dd phx_base243_lut
 
 ; ----------------------------------------------------------------------------
 ; 1. phx_pack5_base243_x64(rdi = *const i8) -> eax = d0 + 3*d1 + 9*d2 + 27*d3 + 81*d4
@@ -26,19 +37,19 @@ dd phx_trit_dot200_x64
 phx_pack5_base243_x64:
     movsx   eax, byte [rdi + 4]
     inc     eax
-    lea     eax, [eax + eax*2]            ; 3*d4
+    lea     eax, [eax + eax*2]
     movsx   ecx, byte [rdi + 3]
     inc     ecx
-    add     eax, ecx                      ; 3*d4 + d3
-    lea     eax, [eax + eax*2]            ; 9*d4 + 3*d3
+    add     eax, ecx
+    lea     eax, [eax + eax*2]
     movsx   ecx, byte [rdi + 2]
     inc     ecx
     add     eax, ecx
-    lea     eax, [eax + eax*2]            ; 27*d4 + 9*d3 + 3*d2
+    lea     eax, [eax + eax*2]
     movsx   ecx, byte [rdi + 1]
     inc     ecx
     add     eax, ecx
-    lea     eax, [eax + eax*2]            ; 81*d4 + 27*d3 + 9*d2 + 3*d1
+    lea     eax, [eax + eax*2]
     movsx   ecx, byte [rdi]
     inc     ecx
     add     eax, ecx
@@ -70,7 +81,7 @@ phx_seal_0x62_x64:
     ret
 
 ; ----------------------------------------------------------------------------
-; 3. phx_trit_dot200_x64(rdi = *const i8 A, rsi = *const i8 B) -> eax (Zero-Mul!)
+; 3. phx_trit_dot200_x64(rdi = *const i8 A, rsi = *const i8 B) -> eax (Branchless Zero-Mul!)
 ; ----------------------------------------------------------------------------
 phx_trit_dot200_x64:
     xor     eax, eax
@@ -78,16 +89,179 @@ phx_trit_dot200_x64:
 .dot_loop:
     movsx   edx, byte [rdi]
     movsx   r8d, byte [rsi]
+    mov     r9d, edx
+    neg     r9d                           ; r9d = -A
+    xor     r10d, r10d                    ; r10d = 0
     test    r8d, r8d
-    jz      .dot_next
-    jg      .dot_add
-    sub     eax, edx
-    jmp     .dot_next
-.dot_add:
-    add     eax, edx
-.dot_next:
+    cmovg   r10d, edx                     ; if B > 0 => +A
+    cmovl   r10d, r9d                     ; if B < 0 => -A
+    add     eax, r10d
     inc     rdi
     inc     rsi
     dec     ecx
     jnz     .dot_loop
     ret
+
+; ----------------------------------------------------------------------------
+; 4. phx_nand_trit_x64(dil = L, sil = R) -> al = -min(L, R) (Constant-Time Branchless!)
+;    Encoding: -1 = 0xFF, 0 = 0x00, +1 = 0x01
+; ----------------------------------------------------------------------------
+phx_nand_trit_x64:
+    movsx   eax, dil                      ; eax = L
+    movsx   edx, sil                      ; edx = R
+    cmp     eax, edx
+    cmovg   eax, edx                      ; eax = min(L, R)
+    neg     eax                           ; eax = -min(L, R)
+    ret
+
+; ----------------------------------------------------------------------------
+; 5. phx_base243_valid64_x64(rdi = *const u8 line64) -> eax (1 iff all 64 bytes <= 242)
+; ----------------------------------------------------------------------------
+phx_base243_valid64_x64:
+    mov     eax, 1
+    xor     r8d, r8d
+    mov     ecx, 64
+.val_loop:
+    movzx   edx, byte [rdi]
+    cmp     edx, 242
+    cmova   eax, r8d                      ; branchless: if byte > 242, eax = 0
+    inc     rdi
+    dec     ecx
+    jnz     .val_loop
+    ret
+
+; ----------------------------------------------------------------------------
+; 6. phx_dot_trit64_x64(rdi = *const u8 lineA64, rsi = *const u8 lineB64) -> eax
+;    Exact zero-multiply dot product over 320 balanced trits using baked Base-243 LUT
+; ----------------------------------------------------------------------------
+phx_dot_trit64_x64:
+    push    rbx
+    push    r12
+    lea     r12, [phx_base243_lut]
+    xor     eax, eax
+    mov     ecx, 64
+.line_loop:
+    movzx   edx, byte [rdi]
+    movzx   r8d, byte [rsi]
+    ; Clamp any sentinel > 242 safely to 121 (all-zero trits)
+    mov     r9d, 121
+    cmp     edx, 242
+    cmova   edx, r9d
+    cmp     r8d, 242
+    cmova   r8d, r9d
+    lea     rdx, [rdx + rdx*4]            ; rdx = byteA * 5
+    lea     r8,  [r8  + r8*4]             ; r8  = byteB * 5
+    ; Unrolled 5-trit branchless zero-multiply accumulate
+    repeat 5
+        movsx   r9d, byte [r12 + rdx + (% - 1)]
+        movsx   r10d, byte [r12 + r8 + (% - 1)]
+        mov     r11d, r9d
+        neg     r11d
+        xor     ebx, ebx
+        test    r10d, r10d
+        cmovg   ebx, r9d
+        cmovl   ebx, r11d
+        add     eax, ebx
+    end repeat
+    inc     rdi
+    inc     rsi
+    dec     ecx
+    jnz     .line_loop
+    pop     r12
+    pop     rbx
+    ret
+
+; ----------------------------------------------------------------------------
+; 7. phx_frame64_fnv_seal_x64(rdi = *mut u8 frame64) -> eax
+;    Computes FNV-1a-32 over bytes 0..60, writes LE u32 into [60..64], pins byte 63 = 0x62
+; ----------------------------------------------------------------------------
+phx_frame64_fnv_seal_x64:
+    mov     eax, 0x811C9DC5               ; FNV-1a 32-bit offset basis
+    xor     ecx, ecx
+.fnv_loop:
+    movzx   edx, byte [rdi + rcx]
+    xor     eax, edx
+    imul    eax, eax, 0x01000193          ; FNV-1a 32-bit prime (integer-only)
+    inc     ecx
+    cmp     ecx, 60
+    jl      .fnv_loop
+    and     eax, 0x00FFFFFF
+    or      eax, 0x62000000               ; byte 63 = 0x62 (Gate-0x62 witness)
+    mov     [rdi + 60], eax
+    ret
+
+; ----------------------------------------------------------------------------
+; 8. phx_path_safe_x64(rdi = *const u8 path, rsi = usize len) -> eax (1 safe, 0 unsafe)
+;    Zero-alloc single-pass traversal scanner: rejects empty, leading '/', '\0',
+;    '\', high bytes (>= 0x80), and any ".." path component.
+; ----------------------------------------------------------------------------
+phx_path_safe_x64:
+    test    rsi, rsi
+    jz      .p_unsafe
+    cmp     byte [rdi], '/'
+    je      .p_unsafe
+    xor     ecx, ecx                      ; idx = 0
+    mov     r8d, 1                        ; at_comp_start = 1
+.p_scan:
+    movzx   eax, byte [rdi + rcx]
+    test    eax, eax
+    jz      .p_unsafe
+    cmp     eax, '\'
+    je      .p_unsafe
+    cmp     eax, 0x80
+    jae     .p_unsafe
+    cmp     eax, 0x20
+    jb      .p_unsafe
+    cmp     eax, 0x7F
+    je      .p_unsafe
+    cmp     eax, '/'
+    jne     .p_not_slash
+    mov     r8d, 1
+    jmp     .p_next
+.p_not_slash:
+    test    r8d, r8d
+    jz      .p_clear_start
+    ; At component start: check for ".." followed by '/' or end-of-string
+    cmp     eax, '.'
+    jne     .p_clear_start
+    lea     rdx, [rcx + 1]
+    cmp     rdx, rsi
+    jae     .p_clear_start
+    cmp     byte [rdi + rdx], '.'
+    jne     .p_clear_start
+    lea     rdx, [rcx + 2]
+    cmp     rdx, rsi
+    je      .p_unsafe                     ; ends with ".."
+    cmp     byte [rdi + rdx], '/'
+    je      .p_unsafe                     ; "../" component
+.p_clear_start:
+    xor     r8d, r8d
+.p_next:
+    inc     rcx
+    cmp     rcx, rsi
+    jb      .p_scan
+    mov     eax, 1
+    ret
+.p_unsafe:
+    xor     eax, eax
+    ret
+
+; ----------------------------------------------------------------------------
+; Compile-time baked Base-243 decode LUT (243 * 5 = 1,215 bytes, read-only)
+; Each entry b in 0..=242 stores 5 signed balanced trits {-1, 0, +1}
+; ----------------------------------------------------------------------------
+align 16
+phx_base243_lut:
+repeat 243
+    _v = (% - 1)
+    _t0 = (_v mod 3) - 1
+    _v = _v / 3
+    _t1 = (_v mod 3) - 1
+    _v = _v / 3
+    _t2 = (_v mod 3) - 1
+    _v = _v / 3
+    _t3 = (_v mod 3) - 1
+    _v = _v / 3
+    _t4 = (_v mod 3) - 1
+    db (_t0 and 0xFF), (_t1 and 0xFF), (_t2 and 0xFF), (_t3 and 0xFF), (_t4 and 0xFF)
+end repeat

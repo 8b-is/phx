@@ -1,0 +1,16 @@
+[package]
+name = "phx-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-float Rust MCP server & CLI bridging AMD Token Lab (DeepSeek-V4.1-Flash) with PHX v1.0 and Smart-Tree MEM8"
+
+[[bin]]
+name = "amd-tokenlab-phx-mcp"
+path = "src/main.rs"
+
+[dependencies]
+phx-core = { path = "../phx-core" }
+phx-lang = { path = "../phx-lang" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

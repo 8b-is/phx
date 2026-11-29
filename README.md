@@ -167,7 +167,22 @@ cargo run --release --bin phx -- consensus
 
 # 6. Benchmark 10-core PhxFrame64 Base-243 pack + Gate-0x62 seal + zero-multiply 200-trit dot:
 cargo run --release --bin phx -- bench 4000000
+
+# 7. Run compiler-verified PHX teacher / MCP stdio server (crates/phx-mcp):
+cargo run --release -p phx-mcp --bin amd-tokenlab-phx-mcp -- --mcp
 ```
+
+---
+
+## 8 · Compiler-Verified Teacher & MCP Server (`crates/phx-mcp`)
+
+`crates/phx-mcp` (`amd-tokenlab-phx-mcp`) provides a zero-float (`FP_OPS = 0`), `#![forbid(unsafe_code)]` JSON-RPC 2.0 stdio MCP server and CLI bridging external reasoning models (`AMD_TOKENLAB_API_KEY` or `~/.config/amd-tokenlab/api_key`) with in-process `phx-lang` verification and `PhxFrame64` 7-language mirroring:
+
+- `tokenlab_models`: list available models (`DeepSeek-V4.1-Flash`, `Qwen3.8-27B`, `Gemma-4-31B-IT`)
+- `tokenlab_chat`: integer `temp_milli` completion (`200` -> `0.200`)
+- `tokenlab_teach_phx`: compiler-verified PHX v1.0 teacher loop with auto-repair and JSONL trace export
+- `tokenlab_distill_corpus`: deduplicated ChatML SFT/RLVR corpus distillation
+- `tokenlab_smart_tree_teach`: verified Q&A + optional `phx-capsule/1` proof packet for `smart-tree` MEM8
 
 ---
 

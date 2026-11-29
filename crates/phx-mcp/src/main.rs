@@ -1,0 +1,485 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::float_arithmetic)]
+
+//! `amd-tokenlab-phx-mcp`: Zero-float Rust MCP server (JSON-RPC 2.0 stdio) + CLI
+//! uniting AMD Token Lab (`DeepSeek-V4.1-Flash` / `Qwen3.8-27B` / `Gemma-4-31B-IT`),
+//! in-process `PHX v1.0` 64B/200-trit compilation & 7-language mirroring, and `smart-tree` MEM8.
+
+mod client;
+mod phx_teacher;
+
+use client::{ChatMessage, TokenLabClient, DEFAULT_MODEL};
+use phx_teacher::{append_jsonl_line, default_data_dir, teach_phx_verified};
+use serde_json::{json, Value};
+use std::env;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "--mcp" {
+        if let Err(e) = run_mcp_stdio() {
+            eprintln!("amd-tokenlab-phx-mcp fatal error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let client = match TokenLabClient::from_local_config() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    match args[0].as_str() {
+        "--models" => match client.list_models() {
+            Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        "--chat" => {
+            let prompt = args
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| "Say hello in one line.".to_string());
+            let model = args
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+            let msgs = vec![ChatMessage {
+                role: "user".to_string(),
+                content: prompt,
+            }];
+            match client.chat_completions(&model, &msgs, 512, 200) {
+                Ok(r) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "model": r.model,
+                            "content": r.content,
+                            "reasoning_content": r.reasoning_content,
+                            "usage": {
+                                "prompt_tokens": r.prompt_tokens,
+                                "completion_tokens": r.completion_tokens,
+                                "total_tokens": r.total_tokens
+                            }
+                        }))
+                        .unwrap_or_default()
+                    );
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "--teach-phx" => {
+            let topic = args.get(1).cloned().unwrap_or_else(|| {
+                "Two Heats (Tummo arousal vs Warm-Water damping) & 108-mala equilibrium".to_string()
+            });
+            let model = args
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+            match teach_phx_verified(&client, &model, &topic, 2, 200, true) {
+                Ok(out) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&outcome_to_json(&out)).unwrap_or_default()
+                    );
+                    if !out.verified {
+                        std::process::exit(2);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        other => {
+            eprintln!(
+                "Unknown flag `{other}`. Use `--mcp`, `--models`, `--chat <prompt> [model]`, or `--teach-phx <topic> [model]`."
+            );
+            std::process::exit(2);
+        }
+    }
+}
+
+fn outcome_to_json(out: &phx_teacher::TeachPhxOutcome) -> Value {
+    json!({
+        "verified": out.verified,
+        "attempts": out.attempts,
+        "model": out.model,
+        "total_tokens": out.total_tokens,
+        "phx_source": out.phx_source,
+        "execution": out.execution,
+        "mirror_7_languages": out.mirror_7_languages,
+        "last_error": out.last_error,
+        "saved_jsonl_path": out.saved_jsonl_path,
+    })
+}
+
+fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": "tokenlab_models",
+            "description": "List live models available on AMD Token Lab (https://api.tokenlab.amd.com/v1), including DeepSeek-V4.1-Flash, Qwen3.8-27B, and Gemma-4-31B-IT.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            }
+        },
+        {
+            "name": "tokenlab_chat",
+            "description": "Run zero-float chat completion on AMD Token Lab (default: DeepSeek-V4.1-Flash). Temperature is specified in integer millidegrees (temp_milli, e.g. 200 = 0.200).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string"},
+                    "system": {"type": "string"},
+                    "model": {"type": "string", "default": "DeepSeek-V4.1-Flash"},
+                    "max_tokens": {"type": "integer", "default": 1024},
+                    "temp_milli": {"type": "integer", "default": 200}
+                },
+                "required": ["prompt"]
+            }
+        },
+        {
+            "name": "tokenlab_teach_phx",
+            "description": "Compiler-verified PHX v1.0 teacher loop: prompts DeepSeek-V4.1-Flash to synthesize a 7-language/Shodō 64B-trit PHX internal-monologue program, compiles & verifies it in-process with phx-lang (auto-repairing on compiler diagnostics), renders the 7-language mirror, and saves verified SFT/RLVR rows to JSONL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string"},
+                    "model": {"type": "string", "default": "DeepSeek-V4.1-Flash"},
+                    "max_retries": {"type": "integer", "default": 2},
+                    "temp_milli": {"type": "integer", "default": 200},
+                    "save_jsonl": {"type": "boolean", "default": true}
+                },
+                "required": ["topic"]
+            }
+        },
+        {
+            "name": "tokenlab_distill_corpus",
+            "description": "Distill a batch of prompts through AMD Token Lab (DeepSeek-V4.1-Flash) into a deduplicated ChatML SFT/RLVR JSONL file for local training or blending into omni-2026-kernel-sec-reasoning-blend.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prompts": {"type": "array", "items": {"type": "string"}},
+                    "system": {"type": "string"},
+                    "domain": {"type": "string", "default": "tokenlab_distill"},
+                    "model": {"type": "string", "default": "DeepSeek-V4.1-Flash"},
+                    "max_tokens": {"type": "integer", "default": 1024},
+                    "temp_milli": {"type": "integer", "default": 200},
+                    "output_path": {"type": "string"}
+                },
+                "required": ["prompts"]
+            }
+        },
+        {
+            "name": "tokenlab_smart_tree_teach",
+            "description": "Synthesize a concise, verified technical answer on AMD Token Lab and log a Smart-Tree MEM8 WaveQaPacket teaching payload (with optional verified PHX proof).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "model": {"type": "string", "default": "DeepSeek-V4.1-Flash"},
+                    "include_phx_proof": {"type": "boolean", "default": false}
+                },
+                "required": ["question"]
+            }
+        }
+    ])
+}
+
+fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
+    let client = TokenLabClient::from_local_config()?;
+    match name {
+        "tokenlab_models" => client.list_models(),
+        "tokenlab_chat" => {
+            let prompt = args
+                .get("prompt")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing required `prompt`".to_string())?;
+            let model = args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_MODEL);
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(1024)
+                .min(16384) as u32;
+            let temp_milli = args
+                .get("temp_milli")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .min(2000) as u32;
+            let mut msgs = Vec::new();
+            if let Some(sys) = args.get("system").and_then(Value::as_str) {
+                if !sys.trim().is_empty() {
+                    msgs.push(ChatMessage {
+                        role: "system".to_string(),
+                        content: sys.to_string(),
+                    });
+                }
+            }
+            msgs.push(ChatMessage {
+                role: "user".to_string(),
+                content: prompt.to_string(),
+            });
+            let r = client.chat_completions(model, &msgs, max_tokens, temp_milli)?;
+            Ok(json!({
+                "model": r.model,
+                "content": r.content,
+                "reasoning_content": r.reasoning_content,
+                "usage": {
+                    "prompt_tokens": r.prompt_tokens,
+                    "completion_tokens": r.completion_tokens,
+                    "total_tokens": r.total_tokens
+                }
+            }))
+        }
+        "tokenlab_teach_phx" => {
+            let topic = args
+                .get("topic")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing required `topic`".to_string())?;
+            let model = args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_MODEL);
+            let max_retries = args
+                .get("max_retries")
+                .and_then(Value::as_u64)
+                .unwrap_or(2)
+                .min(4) as u32;
+            let temp_milli = args
+                .get("temp_milli")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .min(2000) as u32;
+            let save_jsonl = args
+                .get("save_jsonl")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let out =
+                teach_phx_verified(&client, model, topic, max_retries, temp_milli, save_jsonl)?;
+            Ok(outcome_to_json(&out))
+        }
+        "tokenlab_distill_corpus" => {
+            let prompts = args
+                .get("prompts")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "missing required `prompts` array".to_string())?;
+            let model = args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_MODEL);
+            let domain = args
+                .get("domain")
+                .and_then(Value::as_str)
+                .unwrap_or("tokenlab_distill");
+            let system = args.get("system").and_then(Value::as_str).unwrap_or(
+                "Provide rigorous, concise, zero-fluff engineering answers suitable for SFT/RLVR distillation.",
+            );
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(1024)
+                .min(8192) as u32;
+            let temp_milli = args
+                .get("temp_milli")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .min(2000) as u32;
+            let out_path = args
+                .get("output_path")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| default_data_dir().join("distilled_corpus.jsonl"));
+
+            let mut written: usize = 0;
+            let mut total_tokens: u64 = 0;
+            for item in prompts {
+                let Some(p) = item.as_str() else { continue };
+                let msgs = vec![
+                    ChatMessage {
+                        role: "system".to_string(),
+                        content: system.to_string(),
+                    },
+                    ChatMessage {
+                        role: "user".to_string(),
+                        content: p.to_string(),
+                    },
+                ];
+                let r = client.chat_completions(model, &msgs, max_tokens, temp_milli)?;
+                total_tokens += r.total_tokens;
+                let row = json!({
+                    "source": format!("amd-tokenlab/{}", r.model),
+                    "domain": domain,
+                    "license": "apache-2.0",
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": p},
+                        {"role": "assistant", "content": r.content}
+                    ],
+                    "reasoning_content": r.reasoning_content
+                });
+                append_jsonl_line(&out_path, &row)?;
+                written += 1;
+            }
+            Ok(json!({
+                "written_rows": written,
+                "total_tokens": total_tokens,
+                "output_path": out_path.display().to_string(),
+                "model": model
+            }))
+        }
+        "tokenlab_smart_tree_teach" => {
+            let question = args
+                .get("question")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing required `question`".to_string())?;
+            let model = args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_MODEL);
+            let include_phx = args
+                .get("include_phx_proof")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            let msgs = vec![
+                ChatMessage {
+                    role: "system".to_string(),
+                    content: "Answer concisely and accurately in 2-4 crisp technical sentences for a Smart-Tree MEM8 semantic cache packet.".to_string(),
+                },
+                ChatMessage {
+                    role: "user".to_string(),
+                    content: question.to_string(),
+                },
+            ];
+            let r = client.chat_completions(model, &msgs, 512, 100)?;
+            let phx_proof = if include_phx {
+                Some(outcome_to_json(&teach_phx_verified(
+                    &client, model, question, 1, 200, true,
+                )?))
+            } else {
+                None
+            };
+            let log_path = default_data_dir().join("mem8_teach_log.jsonl");
+            let packet = json!({
+                "operation": "teach",
+                "question": question,
+                "answer": r.content,
+                "teacher_model": format!("amd-tokenlab/{}", r.model),
+                "total_tokens": r.total_tokens,
+                "phx_proof": phx_proof
+            });
+            append_jsonl_line(&log_path, &packet)?;
+            Ok(json!({
+                "mem8_packet": packet,
+                "logged_to": log_path.display().to_string()
+            }))
+        }
+        _ => Err(format!("unknown tool `{name}`")),
+    }
+}
+
+fn run_mcp_stdio() -> Result<(), String> {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| format!("stdin read error: {e}"))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {"code": -32700, "message": format!("parse error: {e}")}
+                });
+                writeln!(stdout, "{err_resp}").map_err(|e| e.to_string())?;
+                stdout.flush().map_err(|e| e.to_string())?;
+                continue;
+            }
+        };
+
+        let id = req.get("id").cloned();
+        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        // JSON-RPC notifications (no id) require no response.
+        if id.is_none() && method.starts_with("notifications/") {
+            continue;
+        }
+
+        let response = match method {
+            "initialize" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {
+                        "name": "amd-tokenlab-phx-mcp",
+                        "version": env!("CARGO_PKG_VERSION")
+                    }
+                }
+            }),
+            "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"tools": tool_definitions()}
+            }),
+            "tools/call" => {
+                let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let tool_args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                match dispatch_tool(tool_name, &tool_args) {
+                    Ok(val) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{
+                                "type": "text",
+                                "text": serde_json::to_string_pretty(&val).unwrap_or_default()
+                            }]
+                        }
+                    }),
+                    Err(msg) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "isError": true,
+                            "content": [{"type": "text", "text": msg}]
+                        }
+                    }),
+                }
+            }
+            _ => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32601, "message": format!("method not found: {method}")}
+            }),
+        };
+
+        writeln!(stdout, "{response}").map_err(|e| e.to_string())?;
+        stdout.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

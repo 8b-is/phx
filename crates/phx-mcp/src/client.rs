@@ -487,9 +487,14 @@ impl TokenLabClient {
                 .stdin
                 .as_mut()
                 .ok_or_else(|| "failed to open curl stdin".to_string())?;
+            let safe_api_key: String = self
+                .api_key
+                .chars()
+                .filter(|&c| !matches!(c, '\r' | '\n' | '"'))
+                .collect();
             writeln!(stdin, "request = \"{method}\"")
                 .and_then(|_| {
-                    writeln!(stdin, "header = \"Authorization: Bearer {}\"", self.api_key)
+                    writeln!(stdin, "header = \"Authorization: Bearer {safe_api_key}\"")
                 })
                 .and_then(|_| writeln!(stdin, "header = \"Content-Type: application/json\""))
                 .and_then(|_| {

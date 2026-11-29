@@ -148,10 +148,11 @@ Three `#[repr(C, align(64))]` cache-line-aligned primitives (`#![no_std]`, `#![f
 ## 7 · Quick Start
 
 ```bash
-# 1. Lint, run all 23 workspace unit & integration tests (incl. 0-C/C++/Python gate), and verify #![no_std] bare-metal:
+# 1. Lint, run all 31 workspace unit & integration tests (incl. 0-C/C++/Python gate), and verify #![no_std] bare-metal:
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check -p phx-core --target aarch64-unknown-none --no-default-features
+cargo check -p phx-core --lib --target aarch64-unknown-none
+./scripts/zero_alloc_audit.sh
 
 # 2. Run single-core 64B cache-line benchmark (stable Rust, or add --features nightly-simd on nightly):
 cargo run --release --example bench_phx64 -p phx-core
@@ -199,7 +200,18 @@ Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `FP_OPS = 0`, zero-heap bare-metal
 
 ---
 
-## 10 · Live Ecosystem Anchors (`g8t.is` Capsules & Hugging Face Artifacts)
+## 10 · Caveman-Ultra Compaction, Fail-Closed Security Audit & MaxText Witness Binding (`crates/phx-core/src/caveman_gate.rs`, `v1.5.0`)
+
+Pure `#![no_std]`, **zero-alloc** (fixed stack buffers / caller `&mut [u8]`), `#![forbid(unsafe_code)]`, `FP_OPS = 0` Caveman-Ultra gate and Ultra-`p/q`-MaxText witness binder sealed into `PhxFrame64` (`Gate-0x62`):
+
+- **Zero-Alloc Caveman-Ultra Compaction (`caveman_compact_utf8` / `caveman_compact_utf8_into`):** Strips English filler stopwords and redundant ASCII whitespace into a `4096 B` stack buffer (or caller-supplied `&mut [u8]`) while preserving negations and UTF-8 multibyte tokens, returning exact GCD-reduced `<p/q>` integer compression and savings ratios.
+- **Fail-Closed Kleene Security Audit (`phx_security_audit_bytes`):** Evaluates raw byte payloads to Strong Kleene trits (`+1` clean UTF-8 pass, `0` empty/NUL/opaque hold, `-1` hard reject) scanning for secret credential prefixes & PEM key headers, cross-identity canary strings, verbose XML prompt wrapper tags, unsafe Rust blocks, and forbidden purple palette hex codes — sealing the full verdict and bitmask flags into a tamper-evident 64-byte `PhxFrame64` (`bytes[63] == 0x62`).
+- **Ultra-`p/q`-MaxText Witness Binding (`phx_bind_maxtext_witness`):** Binds `(layer_idx, seq_witness, usp_witness, two_plane_mse_q16, packed_bytes)` into a deterministic 200-trit `PhxFrame64` with `Gate-0x62` Continuity Seal for cross-repo `PHX` ↔ `omnispherepop` tamper-evident verification.
+- **v1.5.0 Hardening (`phx-cli` & `phx-mcp`):** Added NULL-pointer checks on `dlsym` symbols prior to FFI dispatch, dynamic `CARGO_PKG_VERSION` reporting in consensus receipts, and header-newline/quote sanitization for MCP `curl` stdin auth configs.
+
+---
+
+## 11 · Live Ecosystem Anchors (`g8t.is` Capsules & Hugging Face Artifacts)
 
 - **Unified Training Corpus (`eightb/ultradogfood-unified`):** https://huggingface.co/datasets/eightb/ultradogfood-unified (`phx_monologue`: **`590` verified rows** = `559` train / `31` val; **`67,990` total rows** across `default`, `mandala_optical_lora`, `phx_monologue`, and `kernel_sec_reasoning`).
 - **Trained MLX-QUANT-LORA-OmnispherePop Model:** https://huggingface.co/eightb/qwen35-4b-ospop-phx-fieldscan-v1.4 (`Qwen3.5-4B-MLX-4bit` + 8× Hadamard `.ospop.safetensors` patches, `17.30×` smaller than FP32, `1.60 bpw` val PPL `3.420` vs `14.904` base).
@@ -209,6 +221,7 @@ Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `FP_OPS = 0`, zero-heap bare-metal
   - `phx_spherepop_two_heats_route64` (`91536b518eaa3502478f066e3e3b6869`) · `phx_smart_lens_to_two_heats_u64` (`1578381bac2f1b03f918803c2bbdc94f`)
   - `phx_trit_churn_and_delta_u64` (`748423063de229defee1030e59ba87c0`)
   - `fieldscan_modbus_crc16_step_u64` (`a179e778fd91b40f797dd602a622abe5`) · `fieldscan_fc03_ia04_egress_gate_u64` (`fa44808e73fd733a6a46a184c67b044e`)
+  - `phx_caveman_kleene_audit_u64` (`0bfa653268de4eec22414ff2c282bf77`, `58 B`)
 
 ---
 

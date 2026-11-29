@@ -129,12 +129,17 @@ fn verify_aarch64_dlopen(
         let s_seal = CString::new("phx_seal_0x62_aa64").unwrap();
         let s_dot = CString::new("phx_trit_dot200_aa64").unwrap();
 
-        let fn_pack: extern "C" fn(*const i8) -> u32 =
-            core::mem::transmute(libc::dlsym(h, s_pack.as_ptr()));
-        let fn_seal: extern "C" fn(*const u8) -> u64 =
-            core::mem::transmute(libc::dlsym(h, s_seal.as_ptr()));
-        let fn_dot: extern "C" fn(*const i8, *const i8) -> i32 =
-            core::mem::transmute(libc::dlsym(h, s_dot.as_ptr()));
+        let p_pack = libc::dlsym(h, s_pack.as_ptr());
+        let p_seal = libc::dlsym(h, s_seal.as_ptr());
+        let p_dot = libc::dlsym(h, s_dot.as_ptr());
+        if p_pack.is_null() || p_seal.is_null() || p_dot.is_null() {
+            libc::dlclose(h);
+            return Err("dlsym failed: missing AArch64 kernel symbol".into());
+        }
+
+        let fn_pack: extern "C" fn(*const i8) -> u32 = core::mem::transmute(p_pack);
+        let fn_seal: extern "C" fn(*const u8) -> u64 = core::mem::transmute(p_seal);
+        let fn_dot: extern "C" fn(*const i8, *const i8) -> i32 = core::mem::transmute(p_dot);
 
         let packed0 = fn_pack(ta.as_ptr()) as u8;
         let seal_a = fn_seal(fa.bytes.as_ptr());
@@ -466,7 +471,7 @@ fn run_8lane_consensus(repo_root: &Path) -> Result<ConsensusReport, String> {
         && aa_dlopen_ok;
 
     Ok(ConsensusReport {
-        phx_version: "1.0.0".into(),
+        phx_version: env!("CARGO_PKG_VERSION").into(),
         jelige: "STATE OF THE ART A JEL-IGE".into(),
         total_verified_lanes: lanes.len() + asm_capsules.len(),
         all_8_lanes_bit_identical: all_lang_ok && all_asm_ok,

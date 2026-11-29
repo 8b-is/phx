@@ -10,9 +10,16 @@
 #![deny(clippy::float_arithmetic)]
 #![cfg_attr(feature = "nightly-simd", feature(portable_simd))]
 
+pub mod caveman_gate;
 pub mod fieldscan;
 pub mod spherepop_heats;
 pub mod thought_line;
+pub use caveman_gate::{
+    caveman_compact_utf8, caveman_compact_utf8_into, phx_bind_maxtext_witness,
+    phx_security_audit_bytes, CavemanCompactMetrics, CavemanCompactResult, PhxSecurityVerdict,
+    AUDIT_FLAG_CROSS_ID_CANARY, AUDIT_FLAG_HOLD_OPAQUE, AUDIT_FLAG_PURPLE_HEX,
+    AUDIT_FLAG_SECRET_PREFIX, AUDIT_FLAG_UNSAFE_RUST, AUDIT_FLAG_XML_BLOAT, CAVEMAN_COMPACT_CAP,
+};
 pub use fieldscan::{
     address_to_dip_bits, build_mbap_fc03_request, build_rtu_fc03_request,
     check_pilot_readonly_gate, classify_ipv4_egress, compute_crc16_modbus,

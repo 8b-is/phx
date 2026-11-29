@@ -103,6 +103,7 @@ pub struct LoopHealthState {
     pub last_verdict: LoopVerdict,
     digest_ring: [u64; 8],
     ring_len: u8,
+    ring_cursor: u8,
     prev_payload: [u8; 40],
     has_prev_payload: bool,
 }
@@ -119,6 +120,7 @@ impl LoopHealthState {
             last_verdict: LoopVerdict::Healthy,
             digest_ring: [0; 8],
             ring_len: 0,
+            ring_cursor: 0,
             prev_payload: [121; 40],
             has_prev_payload: false,
         }
@@ -164,13 +166,11 @@ impl LoopHealthState {
         if saw_cycle {
             self.oscillation_hits = self.oscillation_hits.saturating_add(1);
         }
-        let slot = (self.ring_len as usize) & 7;
+        let slot = (self.ring_cursor as usize) & 7;
         self.digest_ring[slot] = frame_digest;
+        self.ring_cursor = (self.ring_cursor + 1) & 7;
         if self.ring_len < 8 {
             self.ring_len += 1;
-        } else {
-            // Keep rolling ring pointer advancing via step_idx
-            self.digest_ring[(self.step_idx as usize) & 7] = frame_digest;
         }
 
         let t = self.two_heats.tummo();
@@ -336,7 +336,7 @@ pub const fn scale_acc_i128(acc: i128, pq: PQMeta) -> Option<i64> {
             None => return None,
         }
     } else {
-        let rshift = (-pq.m) as u32;
+        let rshift = pq.m.unsigned_abs() as u32;
         if rshift >= 127 {
             0
         } else {
@@ -529,13 +529,26 @@ pub fn verify_step_oracle(input: &StepCheckInput<'_>, out: &mut [OracleViolation
         n += 1;
     }
 
-    if input.frame64_bytes[63] != PHX_SEAL_BYTE {
+    let mut prefix = [0u8; 56];
+    prefix.copy_from_slice(&input.frame64_bytes[0..56]);
+    let expected_seal = crate::compute_seal_0x62(&prefix);
+    let observed_seal = u64::from_le_bytes([
+        input.frame64_bytes[56],
+        input.frame64_bytes[57],
+        input.frame64_bytes[58],
+        input.frame64_bytes[59],
+        input.frame64_bytes[60],
+        input.frame64_bytes[61],
+        input.frame64_bytes[62],
+        input.frame64_bytes[63],
+    ]);
+    if input.frame64_bytes[63] != PHX_SEAL_BYTE || observed_seal != expected_seal {
         out[n] = OracleViolation {
             invariant: InvariantId::InvGate0x62Seal,
             step_idx: Some(input.step_idx),
             observed: i64::from(input.frame64_bytes[63]),
             repair: RepairAction::YieldHotswap,
-            detail: "PhxFrame64 byte[63] must equal Gate-0x62 seal (0x62)",
+            detail: "PhxFrame64 bytes[56..64] must match full compute_seal_0x62 (Gate-0x62)",
         };
         n += 1;
     }
@@ -726,5 +739,71 @@ mod tests {
         assert_eq!(buf[0].invariant, InvariantId::InvGcdCoprime);
         assert_eq!(buf[1].invariant, InvariantId::InvPrintableHeldRead);
         assert_eq!(buf[2].invariant, InvariantId::InvGate0x62Seal);
+    }
+
+    #[test]
+    fn scale_acc_i128_handles_i16_min_without_overflow() {
+        assert_eq!(
+            scale_acc_i128(1024, PQMeta { p: 1, q: 1, m: i16::MIN }),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn oracle_verifies_full_seal_0x62_not_only_last_byte() {
+        let mut frame = [0u8; 64];
+        frame[63] = PHX_SEAL_BYTE; // spoofed last byte only, invalid 64-bit seal
+        let payload = [42u8; 40];
+        let input = StepCheckInput {
+            step_idx: 1,
+            mala_step: 1,
+            scale: PQMeta { p: 1, q: 1, m: 0 },
+            heats: TwoHeats::new(2, 2),
+            cap: WitnessCap {
+                held: true,
+                read: true,
+            },
+            frame64_bytes: &frame,
+            payload_bytes: &payload,
+            emit_printable: true,
+        };
+        let mut buf = [OracleViolation {
+            invariant: InvariantId::InvSchemaVersion,
+            step_idx: None,
+            observed: 0,
+            repair: RepairAction::YieldHotswap,
+            detail: "",
+        }; 6];
+        assert_eq!(verify_step_oracle(&input, &mut buf), 1);
+        assert_eq!(buf[0].invariant, InvariantId::InvGate0x62Seal);
+
+        // Now install valid full compute_seal_0x62
+        let mut valid_frame = frame;
+        let mut prefix = [0u8; 56];
+        prefix.copy_from_slice(&valid_frame[0..56]);
+        let seal = crate::compute_seal_0x62(&prefix);
+        valid_frame[56..64].copy_from_slice(&seal.to_le_bytes());
+        let valid_input = StepCheckInput {
+            frame64_bytes: &valid_frame,
+            ..input
+        };
+        assert_eq!(verify_step_oracle(&valid_input, &mut buf), 0);
+    }
+
+    #[test]
+    fn digest_ring_cursor_wraps_cleanly_without_clobbering_slot_zero() {
+        let mut lh = LoopHealthState::new(TwoHeats::new(4, 4));
+        let mut payload = [121u8; 40];
+        for step in 1u64..=10 {
+            payload[0] = (step as u8) % 200;
+            let _ = lh.observe_step(&payload, 1000 + step);
+        }
+        // Last 8 digests should be 1003..=1010, with 1009 at slot 0 and 1010 at slot 1
+        assert_eq!(lh.ring_len, 8);
+        assert_eq!(lh.ring_cursor, 2);
+        assert_eq!(lh.digest_ring[0], 1009);
+        assert_eq!(lh.digest_ring[1], 1010);
+        assert_eq!(lh.digest_ring[2], 1003);
+        assert_eq!(lh.digest_ring[7], 1008);
     }
 }

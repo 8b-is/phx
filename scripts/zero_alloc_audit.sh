@@ -12,10 +12,11 @@ if cargo tree -p phx-core --no-default-features | grep -E '\b(alloc|std)\b'; the
 fi
 
 echo "[2/5] Checking phx-core for forbidden process/shell/float usage..."
-if grep -rnE 'std::process::Command|sh -c|curl |apt |pacman |brew |sudo ' crates/phx-core/src/; then
-  echo "FAIL: forbidden shell/process construct found in phx-core!"
+if grep -rnE 'std::process::Command|sh -c|curl |apt |pacman |brew |sudo |\b(f32|f64)\b' crates/phx-core/src/; then
+  echo "FAIL: forbidden shell/process/float construct found in phx-core!"
   exit 1
 fi
+cargo clippy -p phx-core --no-default-features -- -D clippy::float_arithmetic
 
 echo "[3/5] Assembling FASM bare-metal capsule (Pass-1 == Pass-2 stability + <= 8 KiB)..."
 FASM_BIN="${FASM_BIN:-$(command -v fasm || echo "$HOME/.local/bin/fasm")}"

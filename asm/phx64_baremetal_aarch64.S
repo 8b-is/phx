@@ -28,6 +28,7 @@
 .balign 4
 phx_pack5_base243_aa64:
 _phx_pack5_base243_aa64:
+    cbz     x0, .Lpack5_null
     ldrsb   w1, [x0, #4]
     add     w1, w1, #1
     add     w1, w1, w1, lsl #1
@@ -47,12 +48,16 @@ _phx_pack5_base243_aa64:
     add     w2, w2, #1
     add     w0, w1, w2
     ret
+.Lpack5_null:
+    mov     w0, #0
+    ret
 
 .globl phx_seal_0x62_aa64
 .globl _phx_seal_0x62_aa64
 .balign 4
 phx_seal_0x62_aa64:
 _phx_seal_0x62_aa64:
+    cbz     x0, .Lseal_null
     movz    x1, #0x6262
     movk    x1, #0x6262, lsl #16
     movk    x1, #0x6262, lsl #32
@@ -76,6 +81,9 @@ _phx_seal_0x62_aa64:
     movz    x7, #0x6200, lsl #48
     orr     x0, x1, x7
     ret
+.Lseal_null:
+    mov     x0, #0
+    ret
 
 // Branchless zero-multiply 200-trit inner product
 .globl phx_trit_dot200_aa64
@@ -83,6 +91,8 @@ _phx_seal_0x62_aa64:
 .balign 4
 phx_trit_dot200_aa64:
 _phx_trit_dot200_aa64:
+    cbz     x0, .Ldot_null
+    cbz     x1, .Ldot_null
     mov     w2, #0
     mov     w3, #200
 2:
@@ -96,6 +106,9 @@ _phx_trit_dot200_aa64:
     subs    w3, w3, #1
     b.ne    2b
     mov     w0, w2
+    ret
+.Ldot_null:
+    mov     w0, #0
     ret
 
 // Branchless Strong Kleene Nand(L, R) = -min(L, R)
@@ -117,6 +130,7 @@ _phx_nand_trit_aa64:
 .balign 4
 phx_base243_valid64_aa64:
 _phx_base243_valid64_aa64:
+    cbz     x0, .Lval_null
     mov     w1, #1
     mov     w2, #64
 3:
@@ -127,6 +141,9 @@ _phx_base243_valid64_aa64:
     b.ne    3b
     mov     w0, w1
     ret
+.Lval_null:
+    mov     w0, #0
+    ret
 
 // FNV-1a-32 over bytes 0..60, written into [60..64] with byte 63 = 0x62
 .globl phx_frame64_fnv_seal_aa64
@@ -134,6 +151,7 @@ _phx_base243_valid64_aa64:
 .balign 4
 phx_frame64_fnv_seal_aa64:
 _phx_frame64_fnv_seal_aa64:
+    cbz     x0, .Lfnv_null
     movz    w1, #0x9DC5
     movk    w1, #0x811C, lsl #16    // 0x811C9DC5
     movz    w2, #0x0193
@@ -151,4 +169,7 @@ _phx_frame64_fnv_seal_aa64:
     orr     w1, w1, w5
     str     w1, [x0, #60]
     mov     w0, w1
+    ret
+.Lfnv_null:
+    mov     w0, #0
     ret

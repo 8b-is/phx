@@ -496,9 +496,14 @@ impl PhxFrame64 {
 
     #[inline]
     pub const fn scale_ratio(&self) -> Ratio {
+        let den = if self.bytes[7] == 0 {
+            1u128
+        } else {
+            self.bytes[7] as u128
+        };
         Ratio {
             num: self.bytes[6] as i128,
-            den: self.bytes[7] as u128,
+            den,
         }
     }
 
@@ -568,6 +573,9 @@ impl PhxFrame64 {
 
     /// Exact unrounded rational contraction (`a <~> b = dot * (p_a/q_a) * (p_b/q_b)`).
     pub fn contract_ratio(&self, other: &Self) -> Option<Ratio> {
+        if self.bytes[7] == 0 || other.bytes[7] == 0 {
+            return None;
+        }
         let dot = self.contract_dot(other)?;
         let r = Ratio::from_int(dot as i128)
             .mul(self.scale_ratio())
@@ -653,4 +661,19 @@ pub fn canonical_phx_genesis_frames() -> (PhxFrame64, PhxFrame64) {
     )
     .unwrap();
     (fa, fb)
+}
+
+#[cfg(test)]
+mod zero_q_tests {
+    use super::*;
+
+    #[test]
+    fn crafted_zero_scale_q_frame_does_not_panic() {
+        let (mut fa, fb) = canonical_phx_genesis_frames();
+        fa.bytes[7] = 0;
+        assert!(!fa.verify());
+        assert_eq!(fa.scale_ratio().den, 1);
+        assert_eq!(fa.contract_ratio(&fb), None);
+        assert_eq!(fb.contract_ratio(&fa), None);
+    }
 }

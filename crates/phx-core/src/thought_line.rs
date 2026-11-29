@@ -419,6 +419,9 @@ impl PhxThoughtFrame64 {
     /// Constitutional gate: returns `Ok(())` iff `NAND(HELD, READ) == 0` AND witness matches.
     #[inline]
     pub fn verify_printable(&self) -> Result<(), PhxError> {
+        if self.mala_step >= Self::MALA_LIMIT {
+            return Err(PhxError::MalaBoundReached);
+        }
         if self.witness != self.compute_witness() {
             return Err(PhxError::WitnessMismatch);
         }
@@ -434,10 +437,11 @@ impl PhxThoughtFrame64 {
     /// Advance the `108`-bead mala step by 1; errors cleanly at `108` ("the loop has an exit").
     #[inline]
     pub fn advance_mala(&mut self) -> Result<u8, PhxError> {
-        if self.mala_step + 1 >= Self::MALA_LIMIT {
-            return Err(PhxError::MalaBoundReached);
-        }
-        self.mala_step += 1;
+        let next = match self.mala_step.checked_add(1) {
+            Some(v) if v < Self::MALA_LIMIT => v,
+            _ => return Err(PhxError::MalaBoundReached),
+        };
+        self.mala_step = next;
         self.witness = self.compute_witness();
         Ok(self.mala_step)
     }
@@ -445,6 +449,9 @@ impl PhxThoughtFrame64 {
     /// Exact integer dot product over the `240` payload trits, scaled by `p / q` (round-to-nearest).
     #[inline]
     pub fn eval_scaled_dot_i64(&self, acts: &[i8; 240]) -> i64 {
+        if self.scale_q == 0 {
+            return 0;
+        }
         let mut acc: i64 = 0;
         let mut idx = 0usize;
         while idx < 48 {
@@ -467,7 +474,7 @@ impl PhxThoughtFrame64 {
         if self.scale_m >= 0 {
             scaled << (self.scale_m as u32).min(30)
         } else {
-            scaled >> ((-self.scale_m) as u32).min(30)
+            scaled >> (self.scale_m.unsigned_abs() as u32).min(30)
         }
     }
 
@@ -626,5 +633,40 @@ mod tests {
 
         frame.payload[1] ^= 1;
         assert_eq!(frame.verify_printable(), Err(PhxError::WitnessMismatch));
+    }
+
+    #[test]
+    fn thought_frame_guards_zero_q_i16_min_and_mala_overflow() {
+        let mut frame = PhxThoughtFrame64::new(
+            PhxFrameSpec {
+                tier: SpeechTier::CondensedTrit,
+                kaya: Trit::Pos,
+                held: true,
+                read: true,
+                two_heats: TwoHeats::new(5, 5),
+                mala_step: 0,
+                ling_mask: ling_lens::ALL_SEVEN,
+                scale_p: 1,
+                scale_q: 1,
+                scale_m: i16::MIN,
+                cap_handle: 0,
+            },
+            [121u8; 48],
+        )
+        .unwrap();
+        let acts = [1i8; 240];
+        // scale_m == i16::MIN must not overflow on negation
+        assert_eq!(frame.eval_scaled_dot_i64(&acts), 0);
+
+        // Crafted scale_q == 0 must not panic with division by zero
+        frame.scale_q = 0;
+        assert_eq!(frame.eval_scaled_dot_i64(&acts), 0);
+
+        // Crafted mala_step == 255 must not overflow in advance_mala and must fail verify_printable
+        frame.scale_q = 1;
+        frame.mala_step = u8::MAX;
+        frame.witness = frame.compute_witness();
+        assert_eq!(frame.verify_printable(), Err(PhxError::MalaBoundReached));
+        assert_eq!(frame.advance_mala(), Err(PhxError::MalaBoundReached));
     }
 }

@@ -15,7 +15,78 @@ use phx_teacher::{append_jsonl_line, default_data_dir, teach_phx_verified};
 use serde_json::{json, Value};
 use std::env;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+
+/// Confine an optional user-supplied output path strictly inside `base_dir`.
+/// Rejects absolute paths, `..` / root / prefix components, and symlink escapes.
+fn resolve_confined_output_path(base_dir: &Path, requested: Option<&str>) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(base_dir)
+        .map_err(|e| format!("failed creating data dir `{}`: {e}", base_dir.display()))?;
+    let base_canon = std::fs::canonicalize(base_dir)
+        .map_err(|e| format!("failed canonicalizing data dir `{}`: {e}", base_dir.display()))?;
+
+    let rel_raw = match requested {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => return Ok(base_canon.join("distilled_corpus.jsonl")),
+    };
+
+    let req_path = Path::new(rel_raw);
+    if req_path.is_absolute() {
+        return Err(format!(
+            "output_path must be relative to data dir, got absolute path `{rel_raw}`"
+        ));
+    }
+
+    let mut clean_rel = PathBuf::new();
+    let mut normal_count = 0usize;
+    for comp in req_path.components() {
+        match comp {
+            Component::Normal(seg) => {
+                clean_rel.push(seg);
+                normal_count += 1;
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "output_path contains forbidden path component: `{rel_raw}`"
+                ));
+            }
+        }
+    }
+    if normal_count == 0 {
+        return Err("output_path must specify a filename".to_string());
+    }
+
+    let candidate = base_canon.join(&clean_rel);
+    let parent = candidate
+        .parent()
+        .ok_or_else(|| "output_path has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("failed creating output parent dir: {e}"))?;
+    let parent_canon = std::fs::canonicalize(parent)
+        .map_err(|e| format!("failed canonicalizing output parent dir: {e}"))?;
+    if !parent_canon.starts_with(&base_canon) {
+        return Err(format!(
+            "output_path escapes confined data directory: `{rel_raw}`"
+        ));
+    }
+
+    let file_name = candidate
+        .file_name()
+        .ok_or_else(|| "output_path must end in a filename".to_string())?;
+    let final_path = parent_canon.join(file_name);
+    if final_path.symlink_metadata().is_ok() {
+        let target_canon = std::fs::canonicalize(&final_path)
+            .map_err(|e| format!("failed canonicalizing existing output_path: {e}"))?;
+        if !target_canon.starts_with(&base_canon) {
+            return Err(format!(
+                "output_path symlink escapes confined data directory: `{rel_raw}`"
+            ));
+        }
+    }
+
+    Ok(final_path)
+}
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -429,11 +500,10 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
                 .and_then(Value::as_u64)
                 .unwrap_or(200)
                 .min(2000) as u32;
-            let out_path = args
-                .get("output_path")
-                .and_then(Value::as_str)
-                .map(PathBuf::from)
-                .unwrap_or_else(|| default_data_dir().join("distilled_corpus.jsonl"));
+            let out_path = resolve_confined_output_path(
+                &default_data_dir(),
+                args.get("output_path").and_then(Value::as_str),
+            )?;
 
             let mut written: usize = 0;
             let mut total_tokens: u64 = 0;
@@ -672,4 +742,40 @@ fn run_mcp_stdio() -> Result<(), String> {
         stdout.flush().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_confined_output_path;
+
+    #[test]
+    fn confined_output_path_allows_default_and_nested_relative() {
+        let base = std::env::temp_dir().join(format!(
+            "phx_mcp_confine_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let default_p = resolve_confined_output_path(&base, None).expect("default path ok");
+        let base_canon = std::fs::canonicalize(&base).unwrap();
+        assert_eq!(default_p, base_canon.join("distilled_corpus.jsonl"));
+
+        let nested = resolve_confined_output_path(&base, Some("sub/batch.jsonl"))
+            .expect("nested relative ok");
+        assert_eq!(nested, base_canon.join("sub").join("batch.jsonl"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn confined_output_path_rejects_absolute_and_parent_traversal() {
+        let base = std::env::temp_dir().join(format!(
+            "phx_mcp_reject_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(resolve_confined_output_path(&base, Some("/etc/passwd")).is_err());
+        assert!(resolve_confined_output_path(&base, Some("../escape.jsonl")).is_err());
+        assert!(resolve_confined_output_path(&base, Some("a/../../escape.jsonl")).is_err());
+        assert!(resolve_confined_output_path(&base, Some(".")).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

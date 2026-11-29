@@ -4,8 +4,9 @@
 //! Compiler-verified PHX v1.0 Teacher-Student Distillation Loop backed by AMD Token Lab
 //! (`DeepSeek-V4.1-Flash`) and in-process `phx-lang` / `phx-core` (`Gate-0x62`, `FP_OPS = 0`).
 
+use crate::cegar::{classify_diagnostic_cegar, CegarRepairPair, TRACE_SCHEMA_V1};
 use crate::client::{ChatMessage, TokenLabClient};
-use phx_core::PhxFrame64;
+use phx_core::{PhxFrame64, TwoHeats};
 use phx_lang::{compile_and_run_phx, render_frame_all_7_lenses, PhxExecutionResult};
 use serde_json::{json, Value};
 use std::env;
@@ -64,6 +65,8 @@ pub struct TeachPhxOutcome {
     pub phx_source: String,
     pub execution: Option<PhxExecutionResult>,
     pub mirror_7_languages: Vec<Vec<String>>,
+    pub cegar_repairs: Vec<CegarRepairPair>,
+    pub final_two_heats: (u8, u8),
     pub last_error: Option<String>,
     pub total_tokens: u64,
     pub saved_jsonl_path: Option<String>,
@@ -162,9 +165,19 @@ pub fn teach_phx_verified(
     let mut total_tokens: u64 = 0;
     let mut last_source = String::new();
     let mut last_error: Option<String> = None;
+    let mut heats = TwoHeats::new(4, 4);
+    let mut cegar_repairs: Vec<CegarRepairPair> = Vec::new();
 
     for attempt in 1..=max_attempts {
-        let resp = client.chat_completions(model, &messages, 1024, temp_milli)?;
+        // Pure-integer thermal modulation: shift temp_milli based on TwoHeats balance
+        let adj_temp = if heats.tummo() > heats.water() {
+            temp_milli.saturating_add(u32::from(heats.tummo() - heats.water()) * 50)
+        } else {
+            temp_milli.saturating_sub(u32::from(heats.water() - heats.tummo()) * 30)
+        }
+        .min(1200);
+
+        let resp = client.chat_completions(model, &messages, 1024, adj_temp)?;
         total_tokens += resp.total_tokens;
         let code = extract_phx_code(&resp.content);
         last_source = code.clone();
@@ -173,7 +186,16 @@ pub fn teach_phx_verified(
             Ok(exec) => {
                 let mirrors = mirror_frames_all_7(&exec.frames_hex);
                 let saved_path = if save_jsonl {
-                    append_verified_trace(topic, &resp.model, &code, &exec, &mirrors).ok()
+                    append_verified_trace(
+                        topic,
+                        &resp.model,
+                        &code,
+                        &exec,
+                        &mirrors,
+                        &cegar_repairs,
+                        heats,
+                    )
+                    .ok()
                 } else {
                     None
                 };
@@ -184,6 +206,8 @@ pub fn teach_phx_verified(
                     phx_source: code,
                     execution: Some(exec),
                     mirror_7_languages: mirrors,
+                    cegar_repairs,
+                    final_two_heats: (heats.tummo(), heats.water()),
                     last_error: None,
                     total_tokens,
                     saved_jsonl_path: saved_path,
@@ -191,6 +215,15 @@ pub fn teach_phx_verified(
             }
             Err(diag) => {
                 let err_str = diag.to_string();
+                let (witness, next_heats) = classify_diagnostic_cegar(&diag, heats);
+                heats = next_heats;
+                let inv_id = witness.invariant_id.clone();
+                let action = witness.repair_action.clone();
+                cegar_repairs.push(CegarRepairPair {
+                    repair_idx: attempt,
+                    rejected_code: code.clone(),
+                    witness,
+                });
                 last_error = Some(err_str.clone());
                 messages.push(ChatMessage {
                     role: "assistant".to_string(),
@@ -199,8 +232,10 @@ pub fn teach_phx_verified(
                 messages.push(ChatMessage {
                     role: "user".to_string(),
                     content: format!(
-                        "The real `phx-lang` compiler rejected your program with:\n  {err_str}\n\
-                         Fix the exact error and return ONLY the corrected ```phx ... ``` block."
+                        "CEGAR CounterexampleWitness [{inv_id} -> {action}] (TwoHeats tummo={}, water={}):\n  {err_str}\n\
+                         Apply `{action}` and return ONLY the repaired ```phx ... ``` block.",
+                        heats.tummo(),
+                        heats.water()
                     ),
                 });
             }
@@ -214,6 +249,8 @@ pub fn teach_phx_verified(
         phx_source: last_source,
         execution: None,
         mirror_7_languages: Vec::new(),
+        cegar_repairs,
+        final_two_heats: (heats.tummo(), heats.water()),
         last_error,
         total_tokens,
         saved_jsonl_path: None,
@@ -233,11 +270,14 @@ fn append_verified_trace(
     code: &str,
     exec: &PhxExecutionResult,
     mirrors: &[Vec<String>],
+    cegar_repairs: &[CegarRepairPair],
+    heats: TwoHeats,
 ) -> Result<String, String> {
     let dir = default_data_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("verified_phx_traces.jsonl");
     let rec = json!({
+        "schema_version": TRACE_SCHEMA_V1,
         "source": format!("amd-tokenlab/{model}:phx-compiler-verified"),
         "domain": "phx_64b_trit_internal_monologue",
         "license": "apache-2.0",
@@ -246,6 +286,8 @@ fn append_verified_trace(
             {"role": "user", "content": format!("Write a verified PHX v1.0 64B/trit internal-monologue program modeling: {topic}")},
             {"role": "assistant", "content": format!("```phx\n{code}\n```")}
         ],
+        "cegar_repairs": cegar_repairs,
+        "two_heats": {"tummo_u4": heats.tummo(), "water_u4": heats.water()},
         "phx_verification": {
             "capsule_id": exec.capsule.id,
             "frame_count": exec.capsule.frame_count,

@@ -10,7 +10,14 @@
 #![deny(clippy::float_arithmetic)]
 #![cfg_attr(feature = "nightly-simd", feature(portable_simd))]
 
+pub mod spherepop_heats;
 pub mod thought_line;
+pub use spherepop_heats::{
+    check_printable_gate, gcd_u32, normalize_pq, route_spherepop_step, scale_acc_i128,
+    smart_lens_to_two_heats_and_spherepop, trit_manhattan_delta_and_churn, verify_step_oracle,
+    InvariantId, LoopHealthState, LoopVerdict, OracleViolation, PQMeta, RepairAction,
+    RouteDecision, SmartLensReading, SpherePopState, StepCheckInput, WitnessCap, MALA_MODULUS,
+};
 pub use thought_line::{
     constitutional_nand_gate, gcd_u16, ling_lens, pack5, unpack5_i8, PhxError, PhxFrameSpec,
     PhxSentinel, PhxThoughtFrame64, PhxTritLine64, SpeechTier, Trit, TwoHeats, BASE243_DECODE_LUT,
@@ -150,7 +157,11 @@ pub const fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
         a = b;
         b = r;
     }
-    if a == 0 { 1 } else { a }
+    if a == 0 {
+        1
+    } else {
+        a
+    }
 }
 
 /// Exact arbitrary-precision-safe `<p/q>` rational (`den >= 1`, always GCD-reduced, `FP_OPS = 0`).
@@ -172,7 +183,10 @@ impl Ratio {
             (num, den as u128)
         };
         let g = gcd_u128(n.unsigned_abs(), d);
-        Some(Self { num: n / (g as i128), den: d / g })
+        Some(Self {
+            num: n / (g as i128),
+            den: d / g,
+        })
     }
 
     #[inline]
@@ -185,7 +199,10 @@ impl Ratio {
         let n = self.num * rhs.num;
         let d = self.den * rhs.den;
         let g = gcd_u128(n.unsigned_abs(), d);
-        Self { num: n / (g as i128), den: d / g }
+        Self {
+            num: n / (g as i128),
+            den: d / g,
+        }
     }
 
     #[inline]
@@ -193,12 +210,18 @@ impl Ratio {
         let n = self.num * (rhs.den as i128) + rhs.num * (self.den as i128);
         let d = self.den * rhs.den;
         let g = gcd_u128(n.unsigned_abs(), d);
-        Self { num: n / (g as i128), den: d / g }
+        Self {
+            num: n / (g as i128),
+            den: d / g,
+        }
     }
 
     #[inline]
     pub const fn sub(self, rhs: Self) -> Self {
-        self.add(Self { num: -rhs.num, den: rhs.den })
+        self.add(Self {
+            num: -rhs.num,
+            den: rhs.den,
+        })
     }
 
     #[inline]
@@ -210,7 +233,10 @@ impl Ratio {
         let n = self.num * (rhs.den as i128) * sign;
         let d = self.den * rhs.num.unsigned_abs();
         let g = gcd_u128(n.unsigned_abs(), d);
-        Some(Self { num: n / (g as i128), den: d / g })
+        Some(Self {
+            num: n / (g as i128),
+            den: d / g,
+        })
     }
 }
 
@@ -313,7 +339,13 @@ impl MayanLongCount {
         total %= 360;
         let winal = (total / 20) as u32;
         let kin = (total % 20) as u32;
-        Self { baktun, katun, tun, winal, kin }
+        Self {
+            baktun,
+            katun,
+            tun,
+            winal,
+            kin,
+        }
     }
 
     #[inline]
@@ -445,7 +477,10 @@ impl PhxFrame64 {
 
     #[inline]
     pub const fn scale_ratio(&self) -> Ratio {
-        Ratio { num: self.bytes[6] as i128, den: self.bytes[7] as u128 }
+        Ratio {
+            num: self.bytes[6] as i128,
+            den: self.bytes[7] as u128,
+        }
     }
 
     #[inline]
@@ -455,7 +490,12 @@ impl PhxFrame64 {
 
     #[inline]
     pub const fn parent_cap(&self) -> u32 {
-        u32::from_le_bytes([self.bytes[12], self.bytes[13], self.bytes[14], self.bytes[15]])
+        u32::from_le_bytes([
+            self.bytes[12],
+            self.bytes[13],
+            self.bytes[14],
+            self.bytes[15],
+        ])
     }
 
     #[inline]

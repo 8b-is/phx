@@ -5,9 +5,11 @@
 //! uniting AMD Token Lab (`DeepSeek-V4.1-Flash` / `Qwen3.8-27B` / `Gemma-4-31B-IT`),
 //! in-process `PHX v1.0` 64B/200-trit compilation & 7-language mirroring, and `smart-tree` MEM8.
 
+mod cegar;
 mod client;
 mod phx_teacher;
 
+use cegar::{council_select_teacher, validate_jsonl_trace};
 use client::{ChatMessage, TokenLabClient, DEFAULT_DECISION_MODEL, DEFAULT_MODEL};
 use phx_teacher::{append_jsonl_line, default_data_dir, teach_phx_verified};
 use serde_json::{json, Value};
@@ -101,6 +103,52 @@ fn main() {
                 }
             }
         }
+        "--council-teach-phx" => {
+            let topic = args.get(1).cloned().unwrap_or_else(|| {
+                "M4ND4L0R4 optical LoRA Smart-Lens TwoHeats & SpherePop mod-108 equilibrium"
+                    .to_string()
+            });
+            let (selected_model, routing_receipt) = council_select_teacher(&client, &topic);
+            match teach_phx_verified(&client, &selected_model, &topic, 2, 200, true) {
+                Ok(out) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "council_selected_model": selected_model,
+                            "router_receipt": routing_receipt,
+                            "result": outcome_to_json(&out),
+                        }))
+                        .unwrap_or_default()
+                    );
+                    if !out.verified {
+                        std::process::exit(2);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "--verify-trace" => {
+            let path = args.get(1).cloned().unwrap_or_default();
+            match std::fs::read_to_string(&path) {
+                Ok(txt) => {
+                    let audit = validate_jsonl_trace(&txt);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&audit).unwrap_or_default()
+                    );
+                    if !audit.is_valid() {
+                        std::process::exit(2);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("failed reading trace `{path}`: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "--systemone" => {
             let situation = args.get(1).cloned().unwrap_or_else(|| {
                 "M4ND4L0R4 64-petal optical LoRA frame with HELD=true and READ=true".to_string()
@@ -136,6 +184,8 @@ fn outcome_to_json(out: &phx_teacher::TeachPhxOutcome) -> Value {
         "phx_source": out.phx_source,
         "execution": out.execution,
         "mirror_7_languages": out.mirror_7_languages,
+        "cegar_repairs": out.cegar_repairs,
+        "final_two_heats": {"tummo_u4": out.final_two_heats.0, "water_u4": out.final_two_heats.1},
         "last_error": out.last_error,
         "saved_jsonl_path": out.saved_jsonl_path,
     })
@@ -222,6 +272,31 @@ fn tool_definitions() -> Value {
                     "questions": {"type": "object"},
                     "situation": {"type": "string"}
                 }
+            }
+        },
+        {
+            "name": "tokenlab_council_teach_phx",
+            "description": "Multi-Model Council Router + CEGAR PHX teacher: uses d3-flash /v1/systemone to route the topic to the specialist teacher (DeepSeek-V4.1-Flash, Qwen3.8-27B, Gemma-4-31B-IT, or MiniCPM-V-4.7-35B-A3B), then runs TwoHeats-modulated CEGAR compiler verification and records both accepted and cegar_repair pairs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string"},
+                    "max_retries": {"type": "integer", "default": 2},
+                    "temp_milli": {"type": "integer", "default": 200},
+                    "save_jsonl": {"type": "boolean", "default": true}
+                },
+                "required": ["topic"]
+            }
+        },
+        {
+            "name": "tokenlab_verify_trace",
+            "description": "Zero-float oracle validator for phx-spherepop-trace/v1 JSONL logs (checks FP_OPS=0, Gate-0x62 hex64, mala_step<108, TwoHeats u4 bounds, step ordering, and trial_start/trial_end completeness).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "jsonl": {"type": "string"}
+                },
+                "required": ["jsonl"]
             }
         }
     ])
@@ -457,6 +532,51 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
             let st = args.get("state").unwrap_or(&def_st);
             let qs = args.get("questions").unwrap_or(&def_qs);
             client.system_one(model, st, qs)
+        }
+        "tokenlab_council_teach_phx" => {
+            let topic = args
+                .get("topic")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing required `topic`".to_string())?;
+            let max_retries = args
+                .get("max_retries")
+                .and_then(Value::as_u64)
+                .unwrap_or(2)
+                .min(4) as u32;
+            let temp_milli = args
+                .get("temp_milli")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .min(2000) as u32;
+            let save_jsonl = args
+                .get("save_jsonl")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let (selected_model, routing_receipt) = council_select_teacher(&client, topic);
+            let out = teach_phx_verified(
+                &client,
+                &selected_model,
+                topic,
+                max_retries,
+                temp_milli,
+                save_jsonl,
+            )?;
+            Ok(json!({
+                "council_selected_model": selected_model,
+                "router_receipt": routing_receipt,
+                "result": outcome_to_json(&out)
+            }))
+        }
+        "tokenlab_verify_trace" => {
+            let jsonl = args
+                .get("jsonl")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing required `jsonl`".to_string())?;
+            let audit = validate_jsonl_trace(jsonl);
+            Ok(json!({
+                "valid": audit.is_valid(),
+                "audit": audit
+            }))
         }
         _ => Err(format!("unknown tool `{name}`")),
     }

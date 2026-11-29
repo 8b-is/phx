@@ -204,7 +204,10 @@ impl TokenLabClient {
             match self.curl_json_with_retry("POST", &url, Some(&body)) {
                 Ok(raw) => {
                     let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
-                        format!("failed to parse /systemone JSON: {e} (body: {})", preview(&raw))
+                        format!(
+                            "failed to parse /systemone JSON: {e} (body: {})",
+                            preview(&raw)
+                        )
                     })?;
                     if let Some(err) = parsed.get("error") {
                         last_err = format!("AMD Token Lab /systemone error: {err}");
@@ -229,7 +232,10 @@ impl TokenLabClient {
         if let Some(ans_obj) = res.get("answers").and_then(Value::as_object) {
             for (qkey, qval) in ans_obj {
                 let mut entry = qval.clone();
-                let conf_bps = qval.get("confidence").map(json_prob_to_bps).unwrap_or(5_000);
+                let conf_bps = qval
+                    .get("confidence")
+                    .map(json_prob_to_bps)
+                    .unwrap_or(5_000);
                 let (cp, cq) = bps_to_reduced_pq(conf_bps);
                 let q_trit: i8;
 
@@ -453,7 +459,12 @@ impl TokenLabClient {
         Err(last_err)
     }
 
-    fn curl_json_once(&self, method: &str, url: &str, body: Option<&str>) -> Result<String, String> {
+    fn curl_json_once(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+    ) -> Result<String, String> {
         let mut child = Command::new("curl")
             .args([
                 "-sS",

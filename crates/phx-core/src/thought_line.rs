@@ -184,7 +184,11 @@ pub const fn gcd_u16(mut a: u16, mut b: u16) -> u16 {
         a = b;
         b = r;
     }
-    if a == 0 { 1 } else { a }
+    if a == 0 {
+        1
+    } else {
+        a
+    }
 }
 
 /// 1280-byte compile-time Base-243 decode table: `b ∈ 0..=242 -> [i8; 5]`, sentinels `243..=255 -> [0; 5]`.

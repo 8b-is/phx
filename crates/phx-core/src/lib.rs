@@ -10,8 +10,20 @@
 #![deny(clippy::float_arithmetic)]
 #![cfg_attr(feature = "nightly-simd", feature(portable_simd))]
 
+pub mod fieldscan;
 pub mod spherepop_heats;
 pub mod thought_line;
+pub use fieldscan::{
+    address_to_dip_bits, build_mbap_fc03_request, build_rtu_fc03_request,
+    check_pilot_readonly_gate, classify_ipv4_egress, compute_crc16_modbus,
+    decode_tht02_fc03_payload, dip_bits_to_address, fieldscan_to_phx_frame64, ia04_grounding_gate,
+    is_rfc1918_private, is_ycrcb_skin_pixel, rgb_to_luma_u8, sample_sw1_dip8_pins,
+    verify_crc16_modbus, BusTargetIsolation, Dip8OpticalLock, EgressVerdict, FieldScanError,
+    FieldScanPhxSeal, GroundingClaim, IntegralImage, MbapStreamParser, PackagePinState,
+    PackageRejectReason, ParsedMbapFrame, Tht02Telemetry, DEFAULT_MODBUS_TCP_PORT,
+    DEFAULT_PUSR_AP_IPV4, DIP_WEIGHTS, MAX_MBAP_PDU_LEN, MBAP_BUFFER_CAP, MODBUS_ABNORMAL_SENTINEL,
+    MODBUS_FC_READ_HOLDING,
+};
 pub use spherepop_heats::{
     check_printable_gate, gcd_u32, normalize_pq, route_spherepop_step, scale_acc_i128,
     smart_lens_to_two_heats_and_spherepop, trit_manhattan_delta_and_churn, verify_step_oracle,

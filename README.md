@@ -148,10 +148,10 @@ Three `#[repr(C, align(64))]` cache-line-aligned primitives (`#![no_std]`, `#![f
 ## 7 · Quick Start
 
 ```bash
-# 1. Lint, run all 9 unit & integration tests (incl. 0-C/C++/Python gate), and verify #![no_std] bare-metal:
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo check -p phx-core --target aarch64-unknown-none
+# 1. Lint, run all 23 workspace unit & integration tests (incl. 0-C/C++/Python gate), and verify #![no_std] bare-metal:
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check -p phx-core --target aarch64-unknown-none --no-default-features
 
 # 2. Run single-core 64B cache-line benchmark (stable Rust, or add --features nightly-simd on nightly):
 cargo run --release --example bench_phx64 -p phx-core
@@ -174,16 +174,41 @@ cargo run --release -p phx-mcp --bin amd-tokenlab-phx-mcp -- --mcp
 
 ---
 
-## 8 · Compiler-Verified Teacher & MCP Server (`crates/phx-mcp`)
+## 8 · Compiler-Verified Council Teacher, CEGAR & MCP Server (`crates/phx-mcp`, `v1.3.0`)
 
-`crates/phx-mcp` (`amd-tokenlab-phx-mcp`) provides a zero-float (`FP_OPS = 0`), `#![forbid(unsafe_code)]` JSON-RPC 2.0 stdio MCP server and CLI bridging external reasoning models (`AMD_TOKENLAB_API_KEY` or `~/.config/amd-tokenlab/api_key`) with in-process `phx-lang` verification and `PhxFrame64` 7-language mirroring:
+`crates/phx-mcp` (`amd-tokenlab-phx-mcp`) provides a zero-float (`FP_OPS = 0`), `#![forbid(unsafe_code)]` JSON-RPC 2.0 stdio MCP server and CLI bridging external reasoning models (`AMD_TOKENLAB_API_KEY` or `0600` `~/.config/amd-tokenlab/api_key`) with in-process `phx-lang` compilation, CEGAR `CounterexampleWitness` repair, `SpherePop × TwoHeats × LoopHealth` routing (`crates/phx-core/src/spherepop_heats.rs`), Smart-Lens `al-Biruni` optical LoRA mapping, and `PhxFrame64` 7-language mirroring across **8 MCP tools**:
 
 - `tokenlab_models`: list all 10 live models (`Clef`, `d3`, `d3-flash`, `DeepSeek-V4.1-Flash`, `DeepSeek-V4-Flash`, `Gemma-4-31B-IT`, `MiniCPM5-2B`, `MiniCPM-V-4.7-1B`, `MiniCPM-V-4.7-35B-A3B`, `Qwen3.8-27B`)
-- `tokenlab_chat`: integer `temp_milli` completion (`200` -> `0.200`) with HTTP `429`/`5xx` retry & fallback cascade
+- `tokenlab_chat`: integer `temp_milli` completion (`200` → `0.200`) with HTTP `429`/`5xx` retry & fallback cascade
 - `tokenlab_systemone`: structured `/v1/systemone` decision oracle (`d3-flash` / `d3` / `Clef`) converted to zero-float integer `bps`, reduced `p/q`, `TwoHeats`, and a `PhxFrame64` `Gate-0x62` seal
 - `tokenlab_teach_phx`: compiler-verified PHX v1.0 teacher loop with auto-repair and JSONL trace export
+- `tokenlab_council_teach_phx`: multi-model Council router (`/v1/systemone` `d3-flash` → `DeepSeek-V4.1-Flash` / `Qwen3.8-27B` / `Gemma-4-31B-IT` / `MiniCPM-V-4.7-35B-A3B`) + CEGAR `TwoHeats` modulation
+- `tokenlab_verify_trace`: strict `phx-spherepop-trace/v1` JSONL verifier (`verify_step_oracle`, `mod 108` exit, `PRINTABLE = HELD ∧ READ`)
 - `tokenlab_distill_corpus`: deduplicated ChatML SFT/RLVR corpus distillation
 - `tokenlab_smart_tree_teach`: verified Q&A + optional `phx-capsule/1` proof packet for `smart-tree` MEM8
+
+---
+
+## 9 · Bare-Metal Industrial Safety & Optical Vision (`crates/phx-core/src/fieldscan.rs`, `v1.4.0`)
+
+Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `FP_OPS = 0`, zero-heap bare-metal Rust conversion of `armando-token/FieldScan` bridged directly into `PhxFrame64` (`Gate-0x62`):
+
+- **Read-Only Modbus-RTU & MBAP TCP (`BUS-02..12`):** `const fn compute_crc16_modbus` (`0xFFFF`/`0xA001`), SW1 DIP-8 ↔ slave ID bijection, fail-closed `check_pilot_readonly_gate` (`FC03` ONLY; blocks `0x05/0x06/0x0F/0x10` with `PilotWriteBlocked`), fixed-capacity `[u8; 4096]` `MbapStreamParser`, and integer TZ THT-02 decoder (`0.1 °C`, `0.1 %RH`, `0x7FFF` abnormal sentinel).
+- **Zero-Float `O(1)` Optical Vision & SW1 DIP-8 Lock:** Integer BT.601 luma, integer `YCrCb` skin exclusion, const-generic `IntegralImage<W, H>` Summed-Area Table, and Q16 adaptive tracker (`0.88` snap / `0.52` hold / 4-frame release).
+- **Fail-Closed Pilot Boundaries & PHX Bridge:** `BusTargetIsolation`, Airplane-Mode IPv4 egress guard (`OFF-01..07`), anti-rollback `PackagePinState`, Kleene `IA-04` grounding gate, and `fieldscan_to_phx_frame64`.
+
+---
+
+## 10 · Live Ecosystem Anchors (`g8t.is` Capsules & Hugging Face Artifacts)
+
+- **Unified Training Corpus (`eightb/ultradogfood-unified`):** https://huggingface.co/datasets/eightb/ultradogfood-unified (`phx_monologue`: **`590` verified rows** = `559` train / `31` val; **`67,990` total rows** across `default`, `mandala_optical_lora`, `phx_monologue`, and `kernel_sec_reasoning`).
+- **Trained MLX-QUANT-LORA-OmnispherePop Model:** https://huggingface.co/eightb/qwen35-4b-ospop-phx-fieldscan-v1.4 (`Qwen3.5-4B-MLX-4bit` + 8× Hadamard `.ospop.safetensors` patches, `17.30×` smaller than FP32, `1.60 bpw` val PPL `3.420` vs `14.904` base).
+- **Live Zero-Float `g8t.is` Capsules (`domain: phx`, `1/1 cycle/op`, `500 FKN` each):**
+  - `phx_kleene_constitutional_gate_i64` (`b0b0438eb73c7509c99e86f1af751129`) · `phx_two_heats_ratio_pq_u64` (`815ee1d1ed07f8c5b34c7fcd7d18733b`)
+  - `phx_seal_word_step_u64` (`f32a3de3441ef22ce4bad9ce116df41b`) · `phx_systemone_bps_to_trit_pq_u64` (`e695a39a63b48b188adc9aacd45c5c99`)
+  - `phx_spherepop_two_heats_route64` (`91536b518eaa3502478f066e3e3b6869`) · `phx_smart_lens_to_two_heats_u64` (`1578381bac2f1b03f918803c2bbdc94f`)
+  - `phx_trit_churn_and_delta_u64` (`748423063de229defee1030e59ba87c0`)
+  - `fieldscan_modbus_crc16_step_u64` (`a179e778fd91b40f797dd602a622abe5`) · `fieldscan_fc03_ia04_egress_gate_u64` (`fa44808e73fd733a6a46a184c67b044e`)
 
 ---
 

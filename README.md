@@ -178,8 +178,9 @@ cargo run --release -p phx-mcp --bin amd-tokenlab-phx-mcp -- --mcp
 
 `crates/phx-mcp` (`amd-tokenlab-phx-mcp`) provides a zero-float (`FP_OPS = 0`), `#![forbid(unsafe_code)]` JSON-RPC 2.0 stdio MCP server and CLI bridging external reasoning models (`AMD_TOKENLAB_API_KEY` or `~/.config/amd-tokenlab/api_key`) with in-process `phx-lang` verification and `PhxFrame64` 7-language mirroring:
 
-- `tokenlab_models`: list available models (`DeepSeek-V4.1-Flash`, `Qwen3.8-27B`, `Gemma-4-31B-IT`)
-- `tokenlab_chat`: integer `temp_milli` completion (`200` -> `0.200`)
+- `tokenlab_models`: list all 10 live models (`Clef`, `d3`, `d3-flash`, `DeepSeek-V4.1-Flash`, `DeepSeek-V4-Flash`, `Gemma-4-31B-IT`, `MiniCPM5-2B`, `MiniCPM-V-4.7-1B`, `MiniCPM-V-4.7-35B-A3B`, `Qwen3.8-27B`)
+- `tokenlab_chat`: integer `temp_milli` completion (`200` -> `0.200`) with HTTP `429`/`5xx` retry & fallback cascade
+- `tokenlab_systemone`: structured `/v1/systemone` decision oracle (`d3-flash` / `d3` / `Clef`) converted to zero-float integer `bps`, reduced `p/q`, `TwoHeats`, and a `PhxFrame64` `Gate-0x62` seal
 - `tokenlab_teach_phx`: compiler-verified PHX v1.0 teacher loop with auto-repair and JSONL trace export
 - `tokenlab_distill_corpus`: deduplicated ChatML SFT/RLVR corpus distillation
 - `tokenlab_smart_tree_teach`: verified Q&A + optional `phx-capsule/1` proof packet for `smart-tree` MEM8

@@ -8,7 +8,7 @@
 mod client;
 mod phx_teacher;
 
-use client::{ChatMessage, TokenLabClient, DEFAULT_MODEL};
+use client::{ChatMessage, TokenLabClient, DEFAULT_DECISION_MODEL, DEFAULT_MODEL};
 use phx_teacher::{append_jsonl_line, default_data_dir, teach_phx_verified};
 use serde_json::{json, Value};
 use std::env;
@@ -101,9 +101,26 @@ fn main() {
                 }
             }
         }
+        "--systemone" => {
+            let situation = args.get(1).cloned().unwrap_or_else(|| {
+                "M4ND4L0R4 64-petal optical LoRA frame with HELD=true and READ=true".to_string()
+            });
+            let model = args
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_DECISION_MODEL.to_string());
+            let (st, qs) = default_systemone_triage(&situation);
+            match client.system_one(&model, &st, &qs) {
+                Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         other => {
             eprintln!(
-                "Unknown flag `{other}`. Use `--mcp`, `--models`, `--chat <prompt> [model]`, or `--teach-phx <topic> [model]`."
+                "Unknown flag `{other}`. Use `--mcp`, `--models`, `--chat <prompt> [model]`, `--teach-phx <topic> [model]`, or `--systemone <situation> [d3-flash|d3|Clef]`."
             );
             std::process::exit(2);
         }
@@ -193,8 +210,47 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["question"]
             }
+        },
+        {
+            "name": "tokenlab_systemone",
+            "description": "Query AMD Token Lab /v1/systemone (d3-flash, d3, Clef) for calibrated choice/noul/score decision probabilities converted purely in integer basis points, reduced p/q, TwoHeats, and a PhxFrame64 Gate-0x62 seal.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "model": {"type": "string", "default": "d3-flash"},
+                    "state": {"type": "object"},
+                    "questions": {"type": "object"},
+                    "situation": {"type": "string"}
+                }
+            }
         }
     ])
+}
+
+fn default_systemone_triage(situation: &str) -> (Value, Value) {
+    (
+        json!({ "situation": situation }),
+        json!({
+            "tier": {
+                "type": "choice",
+                "instructions": "Which 8b-is covenant tier owns this artifact?",
+                "criteria": {
+                    "Privacy": "PII scrubbing, 0600 keys, sanctuary perimeter",
+                    "Hardware": "local ternary RL, Pi/ESP32/M1/DLP-Link optical LoRA",
+                    "Research": "open reproducible benchmarks and PHX formal proofs"
+                }
+            },
+            "printable": {
+                "type": "noul",
+                "instructions": "Does the input maintain HELD && READ constitutional grounding?"
+            },
+            "salience": {
+                "type": "score",
+                "instructions": "Rate zero-float sovereign significance",
+                "criteria": ["Low", "Medium", "High"]
+            }
+        }),
+    )
 }
 
 fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
@@ -387,6 +443,20 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "mem8_packet": packet,
                 "logged_to": log_path.display().to_string()
             }))
+        }
+        "tokenlab_systemone" => {
+            let model = args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_DECISION_MODEL);
+            let situation = args
+                .get("situation")
+                .and_then(Value::as_str)
+                .unwrap_or("Sovereign PHX Gate-0x62 optical/ternary evaluation");
+            let (def_st, def_qs) = default_systemone_triage(situation);
+            let st = args.get("state").unwrap_or(&def_st);
+            let qs = args.get("questions").unwrap_or(&def_qs);
+            client.system_one(model, st, qs)
         }
         _ => Err(format!("unknown tool `{name}`")),
     }

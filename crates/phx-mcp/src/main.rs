@@ -19,11 +19,18 @@ use std::path::{Component, Path, PathBuf};
 
 /// Confine an optional user-supplied output path strictly inside `base_dir`.
 /// Rejects absolute paths, `..` / root / prefix components, and symlink escapes.
-fn resolve_confined_output_path(base_dir: &Path, requested: Option<&str>) -> Result<PathBuf, String> {
+fn resolve_confined_output_path(
+    base_dir: &Path,
+    requested: Option<&str>,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(base_dir)
         .map_err(|e| format!("failed creating data dir `{}`: {e}", base_dir.display()))?;
-    let base_canon = std::fs::canonicalize(base_dir)
-        .map_err(|e| format!("failed canonicalizing data dir `{}`: {e}", base_dir.display()))?;
+    let base_canon = std::fs::canonicalize(base_dir).map_err(|e| {
+        format!(
+            "failed canonicalizing data dir `{}`: {e}",
+            base_dir.display()
+        )
+    })?;
 
     let rel_raw = match requested {
         Some(s) if !s.trim().is_empty() => s.trim(),
@@ -750,10 +757,8 @@ mod tests {
 
     #[test]
     fn confined_output_path_allows_default_and_nested_relative() {
-        let base = std::env::temp_dir().join(format!(
-            "phx_mcp_confine_test_{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("phx_mcp_confine_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let default_p = resolve_confined_output_path(&base, None).expect("default path ok");
         let base_canon = std::fs::canonicalize(&base).unwrap();
@@ -767,10 +772,7 @@ mod tests {
 
     #[test]
     fn confined_output_path_rejects_absolute_and_parent_traversal() {
-        let base = std::env::temp_dir().join(format!(
-            "phx_mcp_reject_test_{}",
-            std::process::id()
-        ));
+        let base = std::env::temp_dir().join(format!("phx_mcp_reject_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         assert!(resolve_confined_output_path(&base, Some("/etc/passwd")).is_err());
         assert!(resolve_confined_output_path(&base, Some("../escape.jsonl")).is_err());

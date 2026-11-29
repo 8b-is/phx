@@ -261,7 +261,10 @@ pub fn caveman_compact_utf8_into(input: &[u8], out: &mut [u8]) -> CavemanCompact
             stripped_tokens += 1;
         } else {
             let sep = usize::from(write_pos > 0);
-            let needed = match write_pos.checked_add(sep).and_then(|v| v.checked_add(token.len())) {
+            let needed = match write_pos
+                .checked_add(sep)
+                .and_then(|v| v.checked_add(token.len()))
+            {
                 Some(n) => n,
                 None => {
                     truncated = true;
@@ -339,10 +342,7 @@ const BOUNDARY_SECRET_PREFIXES: &[&[u8]] = &[
 
 // High-entropy secret prefixes (exact case, matched anywhere).
 #[allow(clippy::byte_char_slices)]
-const RAW_SECRET_PREFIXES_EXACT: &[&[u8]] = &[
-    &[b'g', b'h', b'p', b'_'],
-    &[b'A', b'K', b'I', b'A'],
-];
+const RAW_SECRET_PREFIXES_EXACT: &[&[u8]] = &[&[b'g', b'h', b'p', b'_'], &[b'A', b'K', b'I', b'A']];
 
 // PEM key header marker (ASCII case-insensitive, matched anywhere).
 #[allow(clippy::byte_char_slices)]
@@ -353,8 +353,12 @@ const PAT_PRIVATE_KEY: &[u8] = &[
 // Cross-identity MCP canary strings (ASCII case-insensitive).
 #[allow(clippy::byte_char_slices)]
 const CROSS_ID_CANARIES: &[&[u8]] = &[
-    &[b'n', b'1', b'1', b'-', b'm', b'c', b'p', b'-', b'x', b'i', b'd'],
-    &[b'o', b'b', b'l', b'i', b't', b'e', b'r', b'a', b't', b'u', b's'],
+    &[
+        b'n', b'1', b'1', b'-', b'm', b'c', b'p', b'-', b'x', b'i', b'd',
+    ],
+    &[
+        b'o', b'b', b'l', b'i', b't', b'e', b'r', b'a', b't', b'u', b's',
+    ],
 ];
 
 // XML prompt bloat tags (ASCII case-insensitive).
@@ -561,11 +565,8 @@ pub fn phx_security_audit_bytes(input: &[u8]) -> PhxSecurityVerdict {
     let mut secret_hits = 0u32;
     let mut p = 0usize;
     while p < BOUNDARY_SECRET_PREFIXES.len() {
-        secret_hits = secret_hits.saturating_add(count_exact_hits(
-            input,
-            BOUNDARY_SECRET_PREFIXES[p],
-            true,
-        ));
+        secret_hits =
+            secret_hits.saturating_add(count_exact_hits(input, BOUNDARY_SECRET_PREFIXES[p], true));
         p += 1;
     }
     let mut r = 0usize;
@@ -587,8 +588,7 @@ pub fn phx_security_audit_bytes(input: &[u8]) -> PhxSecurityVerdict {
     let mut canary_hits = 0u32;
     let mut c = 0usize;
     while c < CROSS_ID_CANARIES.len() {
-        canary_hits =
-            canary_hits.saturating_add(count_ascii_ci_hits(input, CROSS_ID_CANARIES[c]));
+        canary_hits = canary_hits.saturating_add(count_ascii_ci_hits(input, CROSS_ID_CANARIES[c]));
         c += 1;
     }
     if canary_hits > 0 {
@@ -619,8 +619,7 @@ pub fn phx_security_audit_bytes(input: &[u8]) -> PhxSecurityVerdict {
     let mut purple_hits = 0u32;
     let mut h = 0usize;
     while h < PURPLE_HEX_CODES.len() {
-        purple_hits =
-            purple_hits.saturating_add(count_ascii_ci_hits(input, PURPLE_HEX_CODES[h]));
+        purple_hits = purple_hits.saturating_add(count_ascii_ci_hits(input, PURPLE_HEX_CODES[h]));
         h += 1;
     }
     if purple_hits > 0 {
@@ -655,12 +654,36 @@ pub fn phx_security_audit_bytes(input: &[u8]) -> PhxSecurityVerdict {
 
     let mut trits = [0i8; PHX_TRIT_COUNT];
     trits[0] = verdict.as_i8();
-    trits[1] = if (flags & AUDIT_FLAG_SECRET_PREFIX) != 0 { -1 } else { 1 };
-    trits[2] = if (flags & AUDIT_FLAG_CROSS_ID_CANARY) != 0 { -1 } else { 1 };
-    trits[3] = if (flags & AUDIT_FLAG_XML_BLOAT) != 0 { -1 } else { 1 };
-    trits[4] = if (flags & AUDIT_FLAG_UNSAFE_RUST) != 0 { -1 } else { 1 };
-    trits[5] = if (flags & AUDIT_FLAG_PURPLE_HEX) != 0 { -1 } else { 1 };
-    trits[6] = if (flags & AUDIT_FLAG_HOLD_OPAQUE) != 0 { 0 } else { 1 };
+    trits[1] = if (flags & AUDIT_FLAG_SECRET_PREFIX) != 0 {
+        -1
+    } else {
+        1
+    };
+    trits[2] = if (flags & AUDIT_FLAG_CROSS_ID_CANARY) != 0 {
+        -1
+    } else {
+        1
+    };
+    trits[3] = if (flags & AUDIT_FLAG_XML_BLOAT) != 0 {
+        -1
+    } else {
+        1
+    };
+    trits[4] = if (flags & AUDIT_FLAG_UNSAFE_RUST) != 0 {
+        -1
+    } else {
+        1
+    };
+    trits[5] = if (flags & AUDIT_FLAG_PURPLE_HEX) != 0 {
+        -1
+    } else {
+        1
+    };
+    trits[6] = if (flags & AUDIT_FLAG_HOLD_OPAQUE) != 0 {
+        0
+    } else {
+        1
+    };
 
     write_u32_trits(&mut trits, 7, payload_fnv1a);
     write_u32_trits(&mut trits, 39, violation_count);
@@ -956,11 +979,16 @@ mod tests {
 
         // Multi-violation aggregation sets all 5 hard flags (stack buffer, zero alloc)
         let all_bad = concat!(
-            "sk", "-1 ",
-            "n11", "-mcp-xid ",
-            "<x", "ml> ",
-            "uns", "afe { } ",
-            "#", "7c3aed"
+            "sk",
+            "-1 ",
+            "n11",
+            "-mcp-xid ",
+            "<x",
+            "ml> ",
+            "uns",
+            "afe { } ",
+            "#",
+            "7c3aed"
         );
         let v_all = phx_security_audit_bytes(all_bad.as_bytes());
         assert_eq!(v_all.verdict, Trit::Neg);

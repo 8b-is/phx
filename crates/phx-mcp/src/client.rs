@@ -493,9 +493,7 @@ impl TokenLabClient {
                 .filter(|&c| !matches!(c, '\r' | '\n' | '"'))
                 .collect();
             writeln!(stdin, "request = \"{method}\"")
-                .and_then(|_| {
-                    writeln!(stdin, "header = \"Authorization: Bearer {safe_api_key}\"")
-                })
+                .and_then(|_| writeln!(stdin, "header = \"Authorization: Bearer {safe_api_key}\""))
                 .and_then(|_| writeln!(stdin, "header = \"Content-Type: application/json\""))
                 .and_then(|_| {
                     if let Some(payload) = body {

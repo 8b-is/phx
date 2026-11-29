@@ -744,7 +744,14 @@ mod tests {
     #[test]
     fn scale_acc_i128_handles_i16_min_without_overflow() {
         assert_eq!(
-            scale_acc_i128(1024, PQMeta { p: 1, q: 1, m: i16::MIN }),
+            scale_acc_i128(
+                1024,
+                PQMeta {
+                    p: 1,
+                    q: 1,
+                    m: i16::MIN
+                }
+            ),
             Some(0)
         );
     }

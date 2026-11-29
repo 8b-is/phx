@@ -1,0 +1,7 @@
+// ============================================================================
+// PHX Example 03 — Linear Capability Violation (MUST BE REFUSED AT COMPILE TIME)
+// `egyszer` (HU) / `linear` (EN) / `一` (JA) forbids double use!
+// ============================================================================
+egyszer legyen cap_f = gondolj([1, 0, -1, 1, 1], 1/2, 1);
+jelige(cap_f);
+jelige(cap_f);

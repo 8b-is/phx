@@ -1,0 +1,12 @@
+[package]
+name = "phx-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PHX (#![no_std], #![forbid(unsafe_code)], FP_OPS=0) 64-Byte / Ternary-Trit Internal-Monologue Substrate: PhxTritLine64 (320 trits), PhxThoughtFrame64 (240 trits), and PhxFrame64 (200 trits + Gate-0x62 Seal)"
+
+[features]
+default = []
+nightly-simd = []
+
+[dependencies]

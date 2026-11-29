@@ -1,0 +1,93 @@
+; ============================================================================
+; PHX (`PHX64X86`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Capsule
+; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero `syscall`/`sysenter`/`int 0x80`
+; Motto: STATE OF THE ART A JEL-IGE <3
+;
+; Entrypoints (SysV AMD64 ABI):
+;   1. phx_pack5_base243_x64(rdi = ptr to 5 i8 trits) -> eax (0..242)
+;   2. phx_seal_0x62_x64(rdi = ptr to 56-byte prefix) -> rax (u64 seal, byte7=0x62)
+;   3. phx_trit_dot200_x64(rdi = ptr to 200 i8 trits A, rsi = ptr to 200 i8 trits B)
+;        -> eax (exact zero-multiply i32 inner product in [-200, +200])
+; ============================================================================
+
+format binary
+use64
+
+; 24-byte deterministic capsule header
+db 'P','H','X','6','4','X','8','6'
+dd 1                                      ; version = 1
+dd phx_pack5_base243_x64
+dd phx_seal_0x62_x64
+dd phx_trit_dot200_x64
+
+; ----------------------------------------------------------------------------
+; 1. phx_pack5_base243_x64(rdi = *const i8) -> eax = d0 + 3*d1 + 9*d2 + 27*d3 + 81*d4
+; ----------------------------------------------------------------------------
+phx_pack5_base243_x64:
+    movsx   eax, byte [rdi + 4]
+    inc     eax
+    lea     eax, [eax + eax*2]            ; 3*d4
+    movsx   ecx, byte [rdi + 3]
+    inc     ecx
+    add     eax, ecx                      ; 3*d4 + d3
+    lea     eax, [eax + eax*2]            ; 9*d4 + 3*d3
+    movsx   ecx, byte [rdi + 2]
+    inc     ecx
+    add     eax, ecx
+    lea     eax, [eax + eax*2]            ; 27*d4 + 9*d3 + 3*d2
+    movsx   ecx, byte [rdi + 1]
+    inc     ecx
+    add     eax, ecx
+    lea     eax, [eax + eax*2]            ; 81*d4 + 27*d3 + 9*d2 + 3*d1
+    movsx   ecx, byte [rdi]
+    inc     ecx
+    add     eax, ecx
+    ret
+
+; ----------------------------------------------------------------------------
+; 2. phx_seal_0x62_x64(rdi = *const u8 prefix56) -> rax = Gate-0x62 Seal
+; ----------------------------------------------------------------------------
+phx_seal_0x62_x64:
+    mov     rax, 0x6262626262626262
+    mov     r8,  0x9E3779B97F4A7C15
+    mov     ecx, 7
+.seal_loop:
+    mov     rdx, [rdi]
+    xor     rax, rdx
+    imul    rax, r8
+    mov     rdx, rax
+    rol     rax, 13
+    shr     rdx, 7
+    xor     rax, rdx
+    add     rdi, 8
+    dec     ecx
+    jnz     .seal_loop
+
+    mov     rdx, 0x00FFFFFFFFFFFFFF
+    and     rax, rdx
+    mov     rdx, 0x6200000000000000
+    or      rax, rdx
+    ret
+
+; ----------------------------------------------------------------------------
+; 3. phx_trit_dot200_x64(rdi = *const i8 A, rsi = *const i8 B) -> eax (Zero-Mul!)
+; ----------------------------------------------------------------------------
+phx_trit_dot200_x64:
+    xor     eax, eax
+    mov     ecx, 200
+.dot_loop:
+    movsx   edx, byte [rdi]
+    movsx   r8d, byte [rsi]
+    test    r8d, r8d
+    jz      .dot_next
+    jg      .dot_add
+    sub     eax, edx
+    jmp     .dot_next
+.dot_add:
+    add     eax, edx
+.dot_next:
+    inc     rdi
+    inc     rsi
+    dec     ecx
+    jnz     .dot_loop
+    ret

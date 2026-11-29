@@ -1,0 +1,34 @@
+// ============================================================================
+// PHX Example 01 — 7-Human-Language Polyglot LLM Internal Monologue
+// Weaves: English, Finnish, Latin, Hungarian, Sanskrit, Mayan, Japanese Shodō!
+// Compiles to cache-line-aligned 64-byte / 200-trit Base-243 frames (0x62 Seal)
+// ============================================================================
+
+// [HU] Hungarian FELIX v1.5.2 exact p/q root-weight evolution (`gyök` -> `szoroz` -> `összegez`)
+gyök = 7/1;
+szoroz(3/2);
+összegez(5/3);
+
+// [MYA] Mayan Long-Count temporal epoch anchor (`b'ak'tun.k'atun.tun.winal.k'in`)
+b'ak'tun(1872000);
+
+// [SA] Sanskrit Pāṇinian Sūtra: exact 200-trit thought vector (`satya=+1, śūnya=0, asatya=-1`)
+nyāsa sutra_a = sūtra([satya, asatya, śūnya, satya, satya, asatya, śūnya, satya, asatya, satya], 7/8, 3);
+
+// [JA] Japanese Shodō Calligraphy: 1-character ideographic linear frame (`一` linear, `思` think, `陽/空/陰`)
+一 定 thought_b = 思([陽, 陽, 空, 陽, 陰, 陰, 陽, 陽, 空, 陽], 3/5, 4);
+
+// [SA + JA] Pāṇinian Sandhi / Shodō Contraction (`<~>`): exact zero-multiply ternary inner product = 63/2!
+sido resonance = sutra_a <~> thought_b;
+
+// [FI] Finnish spatial agglutinative output (`tulosta`) + [LA] Latin axiomatic proof (`axioma` / `proba`)
+tulosta(resonance);
+axioma(resonance == 63/2);
+proba(gyök == 73/6);
+
+// [EN] Tier-1 Balanced Ternary NAND frame (`tnand`) + safe-point hot-swap yield (`道`)
+linear let gate_frame = tnand(sutra_a, sutra_a);
+道;
+
+// [HU] Hungarian `jelige` Seal consumes linear `gate_frame` (`0x62` Seal verified!)
+jelige(gate_frame);
